@@ -1,0 +1,140 @@
+# vestigium
+
+Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe/vestigium`), written in Go 1.26 using only the Go standard library.
+
+`vestigium` persists a versioned JSON directed acyclic graph (`vestigium/v1`) of claims backed by SHA-256 evidence digests, authorship metadata, explicit dependencies, confidence scores in `[0, 1]`, and explicit UTC expiry timestamps. Whenever an upstream claim changes or expires at an explicit evaluation timestamp, `vestigium` transitively marks downstream dependents stale and computes a deterministic, topologically sorted revalidation queue.
+
+## Features
+
+- **Versioned atomic persistence (`vestigium/v1`)**: `Save` writes to a temporary file in the target directory, fsyncs, closes, and atomically renames into place; `Load` strictly decodes (`DisallowUnknownFields`, single JSON document) and validates schema version, field invariants, dependency references, and acyclicity.
+- **Strict graph integrity**: Rejects self-dependencies, multi-hop cycles (on `Add`, `Revise`, and `Load`), missing dependency references, duplicate dependencies, invalid SHA-256 digests, out-of-range/NaN/Inf confidences, empty authors, and zero timestamps.
+- **Deterministic explicit-time evaluation**: `RevalidationQueue(now)`, `StaleAt(now)`, `Provenance(id, now)`, and `SummaryAt(now)` require an explicit `time.Time` so expiry checks (`now >= expiry`) are reproducible across runs and tests.
+- **Transitive invalidation & snapshot verification**: Each claim snapshots its direct dependencies' `(revision, evidence_sha256)`. Revising an upstream claim bumps its revision and transitively marks downstream dependents stale; reopening also detects silent snapshot mismatches.
+- **Sorted revalidation queue**: Stale claims are ordered upstream-first by `(topological_depth asc, expiry asc, claim_id asc)` so every stale dependency is scheduled ahead of its dependents.
+
+## Quickstart & CLI Commands
+
+### 1. Offline Demo (Legatus `agent-report/v1` format)
+
+Runs completely offline with no flags in a temporary directory, persists and reopens a graph, revises an upstream claim (`src-api-spec`), and proves transitive invalidation of two dependents (`svc-auth-policy` and `deploy-readiness`) while leaving an unrelated claim (`ops-budget-cap`) fresh:
+
+```bash
+go run ./cmd/vestigium demo
+```
+
+Stdout is a single JSON object matching `agent-report/v1`:
+
+```json
+{"schema":"agent-report/v1","project":"vestigium","status":"ok","summary":"...","result":{...}}
+```
+
+### 2. Managing Your Own Graph File
+
+Add claims to a local JSON file (created automatically on first `add`), inspect provenance, revise an upstream claim, and query the sorted revalidation queue at explicit timestamps:
+
+```bash
+# Add an upstream root claim (you can also pass -evidence-file /path/to/file instead of -sha256)
+go run ./cmd/vestigium add \
+  -file ./memory.json \
+  -id api-spec \
+  -statement "Admin API requires bearer JWT" \
+  -sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 \
+  -author spec-agent \
+  -confidence 0.96 \
+  -expiry 2026-12-14T12:00:00Z \
+  -at 2026-12-13T12:00:00Z
+
+# Add a direct dependent and a transitive dependent
+go run ./cmd/vestigium add \
+  -file ./memory.json \
+  -id auth-policy \
+  -statement "Gateway RBAC derived from api-spec" \
+  -sha256 486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7 \
+  -author policy-agent \
+  -deps api-spec \
+  -confidence 0.92 \
+  -expiry 2026-12-14T18:00:00Z \
+  -at 2026-12-13T12:00:00Z
+
+go run ./cmd/vestigium add \
+  -file ./memory.json \
+  -id deploy-gate \
+  -statement "Release checklist verified against auth-policy" \
+  -sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 \
+  -author release-agent \
+  -deps auth-policy \
+  -confidence 0.90 \
+  -expiry 2026-12-14T18:00:00Z \
+  -at 2026-12-13T12:00:00Z
+
+# Inspect full upstream provenance of deploy-gate at an explicit time
+go run ./cmd/vestigium provenance -file ./memory.json -id deploy-gate -at 2026-12-13T12:05:00Z
+
+# Revise the upstream claim -> transitively invalidates auth-policy and deploy-gate
+go run ./cmd/vestigium revise \
+  -file ./memory.json \
+  -id api-spec \
+  -statement "Admin API now requires mTLS" \
+  -sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 \
+  -at 2026-12-13T12:30:00Z
+
+# Query stale claims and the topologically sorted revalidation queue
+go run ./cmd/vestigium stale -file ./memory.json -at 2026-12-13T12:30:00Z
+
+# List all claims evaluated at a later time (e.g., after expiry)
+go run ./cmd/vestigium list -file ./memory.json -at 2026-12-14T13:00:00Z
+```
+
+Exit codes:
+- `0`: success
+- `1`: validation, domain (cycle, missing reference, duplicate claim), or file I/O error
+- `2`: CLI usage or flag parsing error
+
+## Running Verification
+
+```bash
+gofmt -l .
+go vet ./...
+go test -v ./...
+go run ./cmd/vestigium demo
+```
+
+## Library Usage
+
+```go
+g := vestigium.New()
+_, err := g.Add(vestigium.ClaimInput{
+    ID:             "root-claim",
+    EvidenceSHA256: vestigium.DigestString("evidence payload"),
+    Author:         "research-agent",
+    Confidence:     0.95,
+    Expiry:         expiryTime,
+}, now)
+// Persist atomically and reopen:
+_ = vestigium.Save("memory.json", g)
+reopened, _ := vestigium.Load("memory.json")
+queue, _ := reopened.RevalidationQueue(evalTime)
+```
+
+## Current Limits
+
+This is an experimental first milestone focused on deterministic local graph semantics:
+
+- **No cryptographic signatures on claims yet**: `author` is a validated string label and `evidence_sha256` is a content digest, not a signed attestation. Anyone with write access to the JSON file can rewrite claims and snapshots consistently.
+- **No evidence blob storage**: `vestigium` records SHA-256 digests and optionally hashes local files (`-evidence-file`), but does not store or content-address the underlying evidence artifacts itself.
+- **Single-writer file model**: Atomic rename prevents partial writes, but concurrent multi-process writers can still race last-writer-wins because advisory file locking (`flock`) and optimistic concurrency tokens are not implemented yet.
+- **In-memory full-graph serialization**: The entire graph is loaded into memory and rewritten on `Save`, which fits hundreds to low thousands of agent memory claims but is not designed for multi-gigabyte knowledge graphs.
+- **No claim deletion or soft-archival**: Claims can be added and revised/revalidated, but tombstoning or garbage-collecting obsolete claims is deferred to a future milestone.
+- **No confidence decay curves**: Staleness is binary (`expired` at `now >= expiry` or `upstream_*` invalidation); continuous confidence attenuation across hops is not modeled yet.
+
+## Integration Roadmap (Nexum / Comlink / Nectere)
+
+None of the integrations below are implemented in this milestone; they represent the planned path once the local memory graph format stabilizes:
+
+- **Nexum (`github.com/WillBeebe/nexum/v3`)**: Bind `evidence_sha256` directly to Nexum `ArtifactStore` content digests and signed `WorkReport` / `WitnessReview` envelopes so every claim carries verifiable Ed25519 authorship and independent witness provenance rather than self-asserted `author` strings.
+- **Nectere**: Back typed Nectere Blackboard entries (`finding`, `contract`, `hazard`) with a `vestigium` DAG so swarm coordinators can automatically enqueue revalidation tasks whenever an upstream contract is revised or expires across parent and child swarms.
+- **Comlink**: Replicate signed claim deltas and invalidation notices across federated Comlink hosts so remote workers receive deterministic staleness propagation without sharing a single local JSON file.
+
+## Ecosystem
+
+Run `go run ./cmd/vestigium demo` to print a local example report for [Legatus](https://github.com/WillBeebe/legatus). See the [ecosystem plan](https://github.com/WillBeebe/legatus/blob/main/docs/roadmap.md) for the next integration milestones.
