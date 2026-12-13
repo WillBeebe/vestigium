@@ -261,3 +261,51 @@ func TestCLIFailureExits(t *testing.T) {
 		})
 	}
 }
+
+func TestCLIRejectsMissingSnapshotAndZeroTimestamps(t *testing.T) {
+	dir := t.TempDir()
+	sha := vestigium.DigestString("evidence")
+
+	// Missing snapshot on B in A -> B -> C must fail closed on revise and stale.
+	missingSnapPath := filepath.Join(dir, "missing-snap.json")
+	missingSnapJSON := `{
+  "schema": "vestigium/v1",
+  "claims": [
+    {"id":"A","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T12:00:00Z","revision":1,"created_at":"2026-12-13T12:00:00Z","updated_at":"2026-12-13T12:00:00Z","stale":false},
+    {"id":"B","evidence_sha256":"` + sha + `","author":"u","dependencies":["A"],"confidence":0.9,"expiry":"2026-12-14T12:00:00Z","revision":1,"created_at":"2026-12-13T12:00:00Z","updated_at":"2026-12-13T12:00:00Z","stale":false},
+    {"id":"C","evidence_sha256":"` + sha + `","author":"u","dependencies":["B"],"dependency_snapshots":{"B":{"revision":1,"evidence_sha256":"` + sha + `"}},"confidence":0.9,"expiry":"2026-12-14T12:00:00Z","revision":1,"created_at":"2026-12-13T12:00:00Z","updated_at":"2026-12-13T12:00:00Z","stale":false}
+  ]
+}`
+	if err := os.WriteFile(missingSnapPath, []byte(missingSnapJSON), 0o600); err != nil {
+		t.Fatalf("write missingSnapJSON: %v", err)
+	}
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"revise", "-file", missingSnapPath, "-id", "A", "-sha256", vestigium.DigestString("v2"), "-at", "2026-12-13T13:00:00Z"}, &out, &errBuf); code != 1 {
+		t.Fatalf("expected revise on missing snapshot to fail with exit 1, got %d (stderr=%q)", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "missing dependency snapshot") {
+		t.Fatalf("expected missing dependency snapshot error, got %q", errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"stale", "-file", missingSnapPath, "-at", "2026-12-13T13:00:00Z"}, &out, &errBuf); code != 1 {
+		t.Fatalf("expected stale on missing snapshot to fail with exit 1, got %d (stderr=%q)", code, errBuf.String())
+	}
+
+	// Missing created_at must also fail closed on load.
+	missingCreatedPath := filepath.Join(dir, "missing-created.json")
+	missingCreatedJSON := `{"schema":"vestigium/v1","claims":[{"id":"A","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T12:00:00Z","revision":1,"updated_at":"2026-12-13T12:00:00Z","stale":false}]}`
+	if err := os.WriteFile(missingCreatedPath, []byte(missingCreatedJSON), 0o600); err != nil {
+		t.Fatalf("write missingCreatedJSON: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"list", "-file", missingCreatedPath, "-at", "2026-12-13T13:00:00Z"}, &out, &errBuf); code != 1 {
+		t.Fatalf("expected list on missing created_at to fail with exit 1, got %d (stderr=%q)", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "created_at") {
+		t.Fatalf("expected created_at error, got %q", errBuf.String())
+	}
+}

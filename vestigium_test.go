@@ -435,6 +435,9 @@ func TestRejectCyclesOnAddReviseAndLoad(t *testing.T) {
       "evidence_sha256": "` + sha + `",
       "author": "u",
       "dependencies": ["y"],
+      "dependency_snapshots": {
+        "y": {"revision": 1, "evidence_sha256": "` + sha + `"}
+      },
       "confidence": 0.8,
       "expiry": "2026-12-14T10:00:00Z",
       "revision": 1,
@@ -447,6 +450,9 @@ func TestRejectCyclesOnAddReviseAndLoad(t *testing.T) {
       "evidence_sha256": "` + sha + `",
       "author": "u",
       "dependencies": ["x"],
+      "dependency_snapshots": {
+        "x": {"revision": 1, "evidence_sha256": "` + sha + `"}
+      },
       "confidence": 0.8,
       "expiry": "2026-12-14T10:00:00Z",
       "revision": 1,
@@ -523,6 +529,10 @@ func TestRejectMissingReferencesAndInvalidInputs(t *testing.T) {
 	if _, err := g.Revise(vestigium.ClaimRevision{ID: "base", Dependencies: &missingDeps}, t0); !errors.Is(err, vestigium.ErrMissingReference) {
 		t.Fatalf("revise missing dep err = %v, want ErrMissingReference", err)
 	}
+	// Revision timestamp preceding created_at must be rejected without mutating claim.
+	if _, err := g.Revise(vestigium.ClaimRevision{ID: "base"}, t0.Add(-time.Second)); !errors.Is(err, vestigium.ErrInvalidInput) {
+		t.Fatalf("revise before created_at err = %v, want ErrInvalidInput", err)
+	}
 	// Zero now on query methods.
 	if _, err := g.RevalidationQueue(time.Time{}); !errors.Is(err, vestigium.ErrInvalidTime) {
 		t.Fatalf("RevalidationQueue(zero) err = %v, want ErrInvalidTime", err)
@@ -534,6 +544,7 @@ func TestRejectMissingReferencesAndInvalidInputs(t *testing.T) {
 
 func TestRejectCorruptAndUnsupportedPersistedGraphs(t *testing.T) {
 	sha := vestigium.DigestString("ok")
+	ts := `"created_at":"2026-12-13T00:00:00Z","updated_at":"2026-12-13T00:00:00Z"`
 
 	badPayloads := []struct {
 		name string
@@ -542,13 +553,24 @@ func TestRejectCorruptAndUnsupportedPersistedGraphs(t *testing.T) {
 	}{
 		{"empty", "", vestigium.ErrCorruptGraph},
 		{"not_json", "{broken", vestigium.ErrCorruptGraph},
+		{"invalid_utf8", "{\"schema\":\"vestigium/v1\",\"claims\":[\xff]}", vestigium.ErrCorruptGraph},
 		{"unknown_field", `{"schema":"vestigium/v1","extra":1,"claims":[]}`, vestigium.ErrCorruptGraph},
+		{"duplicate_key", `{"schema":"vestigium/v1","schema":"vestigium/v1","claims":[]}`, vestigium.ErrCorruptGraph},
+		{"case_variant_key", `{"schema":"vestigium/v1","Schema":"vestigium/v1","claims":[]}`, vestigium.ErrCorruptGraph},
+		{"nested_case_variant_key", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,` + ts + `,"stale":true,"STALE":false}]}`, vestigium.ErrCorruptGraph},
 		{"trailing_garbage", `{"schema":"vestigium/v1","claims":[]} {"extra":true}`, vestigium.ErrCorruptGraph},
 		{"wrong_schema", `{"schema":"vestigium/v99","claims":[]}`, vestigium.ErrUnsupportedSchema},
 		{"missing_schema", `{"claims":[]}`, vestigium.ErrUnsupportedSchema},
-		{"dangling_dep", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":["missing"],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1}]}`, vestigium.ErrMissingReference},
-		{"duplicate_claim", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1},{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1}]}`, vestigium.ErrCorruptGraph},
-		{"zero_revision", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":0}]}`, vestigium.ErrInvalidInput},
+		{"dangling_dep", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":["missing"],"dependency_snapshots":{"missing":{"revision":1,"evidence_sha256":"` + sha + `"}},"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,` + ts + `}]}`, vestigium.ErrMissingReference},
+		{"duplicate_claim", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,` + ts + `},{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,` + ts + `}]}`, vestigium.ErrCorruptGraph},
+		{"zero_revision", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":0,` + ts + `}]}`, vestigium.ErrInvalidInput},
+		{"missing_created_at", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,"updated_at":"2026-12-13T00:00:00Z"}]}`, vestigium.ErrInvalidInput},
+		{"zero_created_at", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,"created_at":"0001-01-01T00:00:00Z","updated_at":"2026-12-13T00:00:00Z"}]}`, vestigium.ErrInvalidInput},
+		{"missing_updated_at", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,"created_at":"2026-12-13T00:00:00Z"}]}`, vestigium.ErrInvalidInput},
+		{"zero_updated_at", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,"created_at":"2026-12-13T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}]}`, vestigium.ErrInvalidInput},
+		{"updated_before_created", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,"created_at":"2026-12-13T12:00:00Z","updated_at":"2026-12-13T11:00:00Z"}]}`, vestigium.ErrInvalidInput},
+		{"extra_snapshot_on_root", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"dependency_snapshots":{"ghost":{"revision":1,"evidence_sha256":"` + sha + `"}},"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,` + ts + `}]}`, vestigium.ErrCorruptGraph},
+		{"duplicate_snapshot_key", `{"schema":"vestigium/v1","claims":[{"id":"a","evidence_sha256":"` + sha + `","author":"u","dependencies":[],"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,` + ts + `},{"id":"b","evidence_sha256":"` + sha + `","author":"u","dependencies":["a"],"dependency_snapshots":{"a":{"revision":1,"evidence_sha256":"` + sha + `"},"a":{"revision":1,"evidence_sha256":"` + sha + `"}},"confidence":0.9,"expiry":"2026-12-14T00:00:00Z","revision":1,` + ts + `}]}`, vestigium.ErrCorruptGraph},
 	}
 
 	for _, tc := range badPayloads {
@@ -558,6 +580,119 @@ func TestRejectCorruptAndUnsupportedPersistedGraphs(t *testing.T) {
 				t.Fatalf("UnmarshalJSONGraph(%s) err = %v, want %v", tc.name, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestRejectMissingOrIncompleteDependencySnapshots(t *testing.T) {
+	t0 := mustTime(t, "2026-12-13T10:00:00Z")
+	exp := mustTime(t, "2026-12-14T10:00:00Z")
+
+	// Build A -> B -> C and A2, then D depending on [A, A2].
+	g := vestigium.New()
+	_, _ = g.Add(vestigium.ClaimInput{ID: "A", EvidenceSHA256: vestigium.DigestString("a"), Author: "u", Confidence: 0.9, Expiry: exp}, t0)
+	_, _ = g.Add(vestigium.ClaimInput{ID: "A2", EvidenceSHA256: vestigium.DigestString("a2"), Author: "u", Confidence: 0.9, Expiry: exp}, t0)
+	_, _ = g.Add(vestigium.ClaimInput{ID: "B", EvidenceSHA256: vestigium.DigestString("b"), Author: "u", Dependencies: []string{"A"}, Confidence: 0.9, Expiry: exp}, t0)
+	_, _ = g.Add(vestigium.ClaimInput{ID: "C", EvidenceSHA256: vestigium.DigestString("c"), Author: "u", Dependencies: []string{"B"}, Confidence: 0.9, Expiry: exp}, t0)
+	_, _ = g.Add(vestigium.ClaimInput{ID: "D", EvidenceSHA256: vestigium.DigestString("d"), Author: "u", Dependencies: []string{"A", "A2"}, Confidence: 0.9, Expiry: exp}, t0)
+
+	// Uppercase claim IDs inside dependency_snapshots must round-trip cleanly.
+	rawValid, err := vestigium.MarshalJSONGraph(g)
+	if err != nil {
+		t.Fatalf("marshal valid: %v", err)
+	}
+	if _, err := vestigium.UnmarshalJSONGraph(rawValid); err != nil {
+		t.Fatalf("expected uppercase claim IDs and root claims to load cleanly: %v", err)
+	}
+
+	// Case 1: Strip B's dependency_snapshots completely (reproduces Astra PoC).
+	var strippedAll vestigium.PersistedGraph
+	if err := json.Unmarshal(rawValid, &strippedAll); err != nil {
+		t.Fatalf("unmarshal helper: %v", err)
+	}
+	for i := range strippedAll.Claims {
+		if strippedAll.Claims[i].ID == "B" {
+			strippedAll.Claims[i].DependencySnapshots = nil
+		}
+	}
+	badAll, err := json.Marshal(strippedAll)
+	if err != nil {
+		t.Fatalf("marshal strippedAll: %v", err)
+	}
+	if _, err := vestigium.UnmarshalJSONGraph(badAll); !errors.Is(err, vestigium.ErrCorruptGraph) {
+		t.Fatalf("expected ErrCorruptGraph when B omits dependency_snapshots, got %v", err)
+	}
+
+	// Case 2: Strip only one of D's two dependency snapshots (partial snapshots).
+	var strippedPartial vestigium.PersistedGraph
+	if err := json.Unmarshal(rawValid, &strippedPartial); err != nil {
+		t.Fatalf("unmarshal helper: %v", err)
+	}
+	for i := range strippedPartial.Claims {
+		if strippedPartial.Claims[i].ID == "D" {
+			delete(strippedPartial.Claims[i].DependencySnapshots, "A2")
+		}
+	}
+	badPartial, err := json.Marshal(strippedPartial)
+	if err != nil {
+		t.Fatalf("marshal strippedPartial: %v", err)
+	}
+	if _, err := vestigium.UnmarshalJSONGraph(badPartial); !errors.Is(err, vestigium.ErrCorruptGraph) {
+		t.Fatalf("expected ErrCorruptGraph when D is missing snapshot for A2, got %v", err)
+	}
+
+	// Case 3: Legitimate root-only graph without dependency_snapshots loads cleanly.
+	rootOnly := vestigium.New()
+	_, _ = rootOnly.Add(vestigium.ClaimInput{ID: "root-only", EvidenceSHA256: vestigium.DigestString("r"), Author: "u", Confidence: 0.95, Expiry: exp}, t0)
+	rootPath := filepath.Join(t.TempDir(), "roots.json")
+	if err := vestigium.Save(rootPath, rootOnly); err != nil {
+		t.Fatalf("save root-only: %v", err)
+	}
+	loadedRoot, err := vestigium.Load(rootPath)
+	if err != nil || loadedRoot.Len() != 1 {
+		t.Fatalf("expected root-only graph to load cleanly, len=%d err=%v", loadedRoot.Len(), err)
+	}
+}
+
+func TestSavePermissionsAndRefusesSymlink(t *testing.T) {
+	t0 := mustTime(t, "2026-12-13T10:00:00Z")
+	exp := mustTime(t, "2026-12-14T10:00:00Z")
+
+	g := vestigium.New()
+	_, _ = g.Add(vestigium.ClaimInput{
+		ID:             "root",
+		EvidenceSHA256: vestigium.DigestString("r"),
+		Author:         "u",
+		Confidence:     0.9,
+		Expiry:         exp,
+	}, t0)
+
+	dir := t.TempDir()
+	freshPath := filepath.Join(dir, "fresh.json")
+	if err := vestigium.Save(freshPath, g); err != nil {
+		t.Fatalf("save fresh: %v", err)
+	}
+	info, err := os.Lstat(freshPath)
+	if err != nil {
+		t.Fatalf("lstat fresh: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("fresh graph file mode = %04o, want 0600", perm)
+	}
+
+	targetPath := filepath.Join(dir, "target.txt")
+	if err := os.WriteFile(targetPath, []byte("preserve me"), 0o600); err != nil {
+		t.Fatalf("write target: %v", err)
+	}
+	linkPath := filepath.Join(dir, "link.json")
+	if err := os.Symlink(targetPath, linkPath); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	if err := vestigium.Save(linkPath, g); !errors.Is(err, vestigium.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when saving to symlink, got %v", err)
+	}
+	targetBytes, err := os.ReadFile(targetPath)
+	if err != nil || string(targetBytes) != "preserve me" {
+		t.Fatalf("symlink target was modified: %q err=%v", string(targetBytes), err)
 	}
 }
 

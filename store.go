@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"unicode/utf8"
 )
 
 // PersistedGraph is the versioned on-disk JSON representation of a Graph.
@@ -42,6 +44,9 @@ func MarshalJSONGraph(g *Graph) ([]byte, error) {
 func UnmarshalJSONGraph(data []byte) (*Graph, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, fmt.Errorf("%w: empty graph payload", ErrCorruptGraph)
+	}
+	if err := validateStrictJSON(data); err != nil {
+		return nil, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -118,9 +123,17 @@ func Save(path string, g *Graph) error {
 		return fmt.Errorf("vestigium: create parent directory: %w", err)
 	}
 
-	mode := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
+	mode := os.FileMode(0o600)
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: refusing to overwrite symlink %q", ErrInvalidInput, path)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: destination %q is not a regular file", ErrInvalidInput, path)
+		}
 		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("vestigium: stat destination: %w", err)
 	}
 
 	tmp, err := os.CreateTemp(dir, ".vestigium-*.tmp")
@@ -190,4 +203,98 @@ func syncDir(dir string) {
 	}
 	defer d.Close()
 	_ = d.Sync()
+}
+
+func validateStrictJSON(data []byte) error {
+	if !utf8.Valid(data) {
+		return fmt.Errorf("%w: invalid UTF-8 in JSON payload", ErrCorruptGraph)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrCorruptGraph, err)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return fmt.Errorf("%w: expected top-level JSON object", ErrCorruptGraph)
+	}
+	if err := validateJSONObject(dec, false); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("%w: unexpected trailing data after JSON graph", ErrCorruptGraph)
+	}
+	return nil
+}
+
+func validateJSONObject(dec *json.Decoder, isSnapshotMap bool) error {
+	seen := make(map[string]struct{})
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrCorruptGraph, err)
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return fmt.Errorf("%w: expected string object key", ErrCorruptGraph)
+		}
+		if isSnapshotMap {
+			if _, dup := seen[key]; dup {
+				return fmt.Errorf("%w: duplicate dependency_snapshots key %q", ErrCorruptGraph, key)
+			}
+			seen[key] = struct{}{}
+		} else {
+			lower := strings.ToLower(key)
+			if key != lower {
+				return fmt.Errorf("%w: non-canonical JSON key %q", ErrCorruptGraph, key)
+			}
+			if _, dup := seen[lower]; dup {
+				return fmt.Errorf("%w: duplicate JSON key %q", ErrCorruptGraph, key)
+			}
+			seen[lower] = struct{}{}
+		}
+		childIsSnapshotMap := !isSnapshotMap && key == "dependency_snapshots"
+		if err := validateJSONValue(dec, childIsSnapshotMap); err != nil {
+			return err
+		}
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrCorruptGraph, err)
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '}' {
+		return fmt.Errorf("%w: expected closing '}'", ErrCorruptGraph)
+	}
+	return nil
+}
+
+func validateJSONValue(dec *json.Decoder, isSnapshotMap bool) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrCorruptGraph, err)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delim {
+	case '{':
+		return validateJSONObject(dec, isSnapshotMap)
+	case '[':
+		for dec.More() {
+			if err := validateJSONValue(dec, false); err != nil {
+				return err
+			}
+		}
+		endTok, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrCorruptGraph, err)
+		}
+		if endDelim, ok := endTok.(json.Delim); !ok || endDelim != ']' {
+			return fmt.Errorf("%w: expected closing ']'", ErrCorruptGraph)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: unexpected JSON delimiter %q", ErrCorruptGraph, delim)
+	}
 }

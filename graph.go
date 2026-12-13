@@ -125,6 +125,10 @@ func (g *Graph) Revise(rev ClaimRevision, now time.Time) (ReviseResult, error) {
 	if !ok {
 		return ReviseResult{}, fmt.Errorf("%w: %s", ErrClaimNotFound, rev.ID)
 	}
+	if !existing.CreatedAt.IsZero() && nowUTC.Before(existing.CreatedAt) {
+		return ReviseResult{}, fmt.Errorf("%w: revision timestamp %s precedes claim %s created_at %s",
+			ErrInvalidInput, nowUTC.Format(time.RFC3339Nano), existing.ID, existing.CreatedAt.UTC().Format(time.RFC3339Nano))
+	}
 
 	candidate := cloneClaim(existing)
 	if rev.Statement != nil {
@@ -227,6 +231,15 @@ func (g *Graph) Validate() error {
 		if c.Revision == 0 {
 			return fmt.Errorf("%w: claim %s revision must be >= 1", ErrInvalidInput, c.ID)
 		}
+		if c.CreatedAt.IsZero() {
+			return fmt.Errorf("%w: claim %s created_at must be a non-zero timestamp", ErrInvalidInput, c.ID)
+		}
+		if c.UpdatedAt.IsZero() {
+			return fmt.Errorf("%w: claim %s updated_at must be a non-zero timestamp", ErrInvalidInput, c.ID)
+		}
+		if c.UpdatedAt.Before(c.CreatedAt) {
+			return fmt.Errorf("%w: claim %s updated_at precedes created_at", ErrInvalidInput, c.ID)
+		}
 		deps, err := g.validateDependencies(c.ID, c.Dependencies)
 		if err != nil {
 			return err
@@ -234,16 +247,20 @@ func (g *Graph) Validate() error {
 		depSet := make(map[string]struct{}, len(deps))
 		for _, dep := range deps {
 			depSet[dep] = struct{}{}
-		}
-		for snapDep, snap := range c.DependencySnapshots {
-			if _, ok := depSet[snapDep]; !ok {
-				return fmt.Errorf("%w: claim %s has snapshot for non-dependency %q", ErrCorruptGraph, c.ID, snapDep)
+			snap, ok := c.DependencySnapshots[dep]
+			if !ok {
+				return fmt.Errorf("%w: claim %s is missing dependency snapshot for %q", ErrCorruptGraph, c.ID, dep)
 			}
 			if snap.Revision == 0 {
-				return fmt.Errorf("%w: claim %s snapshot for %q has revision 0", ErrCorruptGraph, c.ID, snapDep)
+				return fmt.Errorf("%w: claim %s snapshot for %q has revision 0", ErrCorruptGraph, c.ID, dep)
 			}
 			if _, err := NormalizeSHA256(snap.EvidenceSHA256); err != nil {
-				return fmt.Errorf("%w: claim %s snapshot for %q has invalid digest", ErrCorruptGraph, c.ID, snapDep)
+				return fmt.Errorf("%w: claim %s snapshot for %q has invalid digest", ErrCorruptGraph, c.ID, dep)
+			}
+		}
+		for snapDep := range c.DependencySnapshots {
+			if _, ok := depSet[snapDep]; !ok {
+				return fmt.Errorf("%w: claim %s has snapshot for non-dependency %q", ErrCorruptGraph, c.ID, snapDep)
 			}
 		}
 	}
@@ -477,7 +494,7 @@ func (g *Graph) evaluateAt(now time.Time) (map[string]claimEval, error) {
 			reasons = append(reasons, StaleReason{
 				Kind:     ReasonExpired,
 				SourceID: c.ID,
-				Detail:   fmt.Sprintf("claim %s expired at %s", c.ID, c.Expiry.UTC().Format(time.RFC3339)),
+				Detail:   fmt.Sprintf("claim %s expired at %s", c.ID, c.Expiry.UTC().Format(time.RFC3339Nano)),
 			})
 		}
 
@@ -486,16 +503,23 @@ func (g *Graph) evaluateAt(now time.Time) (map[string]claimEval, error) {
 		for _, depID := range c.Dependencies {
 			dep := g.claims[depID]
 			depEval := evals[depID]
-			if snap, ok := c.DependencySnapshots[depID]; ok {
-				if snap.Revision != dep.Revision || snap.EvidenceSHA256 != dep.EvidenceSHA256 {
-					nonExpiryDetected = true
-					reasons = append(reasons, StaleReason{
-						Kind:     ReasonUpstreamRevised,
-						SourceID: depID,
-						ViaID:    depID,
-						Detail:   fmt.Sprintf("upstream claim %s revised from rev %d to rev %d", depID, snap.Revision, dep.Revision),
-					})
-				}
+			snap, ok := c.DependencySnapshots[depID]
+			if !ok {
+				nonExpiryDetected = true
+				reasons = append(reasons, StaleReason{
+					Kind:     ReasonUpstreamRevised,
+					SourceID: depID,
+					ViaID:    depID,
+					Detail:   fmt.Sprintf("upstream claim %s missing dependency snapshot", depID),
+				})
+			} else if snap.Revision != dep.Revision || snap.EvidenceSHA256 != dep.EvidenceSHA256 {
+				nonExpiryDetected = true
+				reasons = append(reasons, StaleReason{
+					Kind:     ReasonUpstreamRevised,
+					SourceID: depID,
+					ViaID:    depID,
+					Detail:   fmt.Sprintf("upstream claim %s revised from rev %d to rev %d", depID, snap.Revision, dep.Revision),
+				})
 			}
 			if depEval.stale {
 				blocking = append(blocking, depID)
@@ -557,15 +581,21 @@ func (g *Graph) recomputeRevisionStaleness() {
 		reasons := make([]StaleReason, 0)
 		for _, depID := range c.Dependencies {
 			dep := g.claims[depID]
-			if snap, ok := c.DependencySnapshots[depID]; ok {
-				if snap.Revision != dep.Revision || snap.EvidenceSHA256 != dep.EvidenceSHA256 {
-					reasons = append(reasons, StaleReason{
-						Kind:     ReasonUpstreamRevised,
-						SourceID: depID,
-						ViaID:    depID,
-						Detail:   fmt.Sprintf("upstream claim %s revised from rev %d to rev %d", depID, snap.Revision, dep.Revision),
-					})
-				}
+			snap, ok := c.DependencySnapshots[depID]
+			if !ok {
+				reasons = append(reasons, StaleReason{
+					Kind:     ReasonUpstreamRevised,
+					SourceID: depID,
+					ViaID:    depID,
+					Detail:   fmt.Sprintf("upstream claim %s missing dependency snapshot", depID),
+				})
+			} else if snap.Revision != dep.Revision || snap.EvidenceSHA256 != dep.EvidenceSHA256 {
+				reasons = append(reasons, StaleReason{
+					Kind:     ReasonUpstreamRevised,
+					SourceID: depID,
+					ViaID:    depID,
+					Detail:   fmt.Sprintf("upstream claim %s revised from rev %d to rev %d", depID, snap.Revision, dep.Revision),
+				})
 			}
 			if dep.Stale {
 				for _, r := range dep.StaleReasons {
