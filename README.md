@@ -12,6 +12,19 @@ Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe
 - **Transitive invalidation & snapshot verification**: Each claim snapshots its direct dependencies' `(revision, evidence_sha256)`. Revising an upstream claim bumps its revision and transitively marks downstream dependents stale; reopening also detects silent snapshot mismatches.
 - **Sorted revalidation queue**: Stale claims are ordered upstream-first by `(topological_depth asc, expiry asc, claim_id asc)` so every stale dependency is scheduled ahead of its dependents.
 
+## Automatic rechecks with Nectere
+
+Run [Nectere's recheck command](https://github.com/WillBeebe/nectere/blob/main/docs/VESTIGIUM.md) against the graph you already use. The operator's bindings file chooses which pipelines can run and which node supplies each claim's evidence.
+
+```sh
+dag-ctl recheck --graph memory.json --bindings bindings.json --plan
+dag-ctl recheck --graph memory.json --bindings bindings.json --watch
+```
+
+The watcher checks for revisions and expiry. It verifies accepted Nexum handoffs before refreshing the affected claims. Leave manually maintained sources unbound and use `vestigium revise` when their evidence changes.
+
+Use `vestigium.Update(path, func(g *vestigium.Graph) error { ... })` for read-modify-write operations shared with the CLI or watcher. It opens the latest graph under a writer lock, starts an empty graph if the file is absent, and commits only when the callback succeeds and validation passes. Keep the callback short. Do external work before entering it, compare your input revisions inside it, and avoid calling `Save` or another `Update` for the same path from the callback. `Save` alone replaces the entire graph, including changes made since an earlier `Load`.
+
 ## Quickstart & CLI Commands
 
 ### 1. Offline Demo (Legatus `agent-report/v1` format)

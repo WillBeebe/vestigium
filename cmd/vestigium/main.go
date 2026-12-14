@@ -320,27 +320,22 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	g, err := vestigium.OpenOrCreate(*filePath)
-	if err != nil {
-		fmt.Fprintf(stderr, "vestigium add: open graph: %v\n", err)
-		return 1
-	}
-
-	claim, err := g.Add(vestigium.ClaimInput{
-		ID:             *id,
-		Statement:      *statement,
-		EvidenceSHA256: digest,
-		Author:         *author,
-		Dependencies:   parseCSV(*depsCSV),
-		Confidence:     *confidence,
-		Expiry:         expiry,
-	}, now)
+	var claim vestigium.Claim
+	err = vestigium.Update(*filePath, func(g *vestigium.Graph) error {
+		var addErr error
+		claim, addErr = g.Add(vestigium.ClaimInput{
+			ID:             *id,
+			Statement:      *statement,
+			EvidenceSHA256: digest,
+			Author:         *author,
+			Dependencies:   parseCSV(*depsCSV),
+			Confidence:     *confidence,
+			Expiry:         expiry,
+		}, now)
+		return addErr
+	})
 	if err != nil {
 		fmt.Fprintf(stderr, "vestigium add: %v\n", err)
-		return 1
-	}
-	if err := vestigium.Save(*filePath, g); err != nil {
-		fmt.Fprintf(stderr, "vestigium add: save graph: %v\n", err)
 		return 1
 	}
 	if err := writeJSON(stdout, claim); err != nil {
@@ -422,18 +417,22 @@ func runRevise(args []string, stdout, stderr io.Writer) int {
 		rev.Dependencies = &deps
 	}
 
-	g, err := vestigium.Load(*filePath)
-	if err != nil {
+	if _, err := os.Lstat(*filePath); err != nil {
 		fmt.Fprintf(stderr, "vestigium revise: load graph: %v\n", err)
 		return 1
 	}
-	res, err := g.Revise(rev, now)
+
+	var res vestigium.ReviseResult
+	err = vestigium.Update(*filePath, func(g *vestigium.Graph) error {
+		if _, err := os.Lstat(*filePath); err != nil {
+			return fmt.Errorf("load graph: %w", err)
+		}
+		var revErr error
+		res, revErr = g.Revise(rev, now)
+		return revErr
+	})
 	if err != nil {
 		fmt.Fprintf(stderr, "vestigium revise: %v\n", err)
-		return 1
-	}
-	if err := vestigium.Save(*filePath, g); err != nil {
-		fmt.Fprintf(stderr, "vestigium revise: save graph: %v\n", err)
 		return 1
 	}
 	if err := writeJSON(stdout, res); err != nil {

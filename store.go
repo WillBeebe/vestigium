@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -106,9 +107,77 @@ func UnmarshalJSONGraph(data []byte) (*Graph, error) {
 	return g, nil
 }
 
-// Save atomically persists g as a versioned JSON file at path. It writes to a
-// temporary file in the destination directory, fsyncs, closes, and atomically
-// renames over path so readers never observe partial writes.
+var (
+	pathLocksMu sync.Mutex
+	pathLocks   = make(map[string]*pathLockEntry)
+)
+
+type pathLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func lockInProcess(key string) func() {
+	pathLocksMu.Lock()
+	entry := pathLocks[key]
+	if entry == nil {
+		entry = &pathLockEntry{}
+		pathLocks[key] = entry
+	}
+	entry.refs++
+	pathLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		pathLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(pathLocks, key)
+		}
+		pathLocksMu.Unlock()
+	}
+}
+
+func graphLockPaths(path string) (lockPath, inProcessKey string, err error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", "", fmt.Errorf("vestigium: resolve graph path: %w", err)
+	}
+	dir := filepath.Dir(absPath)
+	base := filepath.Base(absPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", "", fmt.Errorf("vestigium: create parent directory: %w", err)
+	}
+	canonicalDir := dir
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		canonicalDir = resolved
+	}
+	lockPath = filepath.Join(canonicalDir, "."+base+".lock")
+	inProcessKey = filepath.Join(canonicalDir, base)
+	return lockPath, inProcessKey, nil
+}
+
+func checkDestinationPath(path string) (os.FileMode, error) {
+	mode := os.FileMode(0o600)
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return 0, fmt.Errorf("%w: refusing to overwrite symlink %q", ErrInvalidInput, path)
+		}
+		if !info.Mode().IsRegular() {
+			return 0, fmt.Errorf("%w: destination %q is not a regular file", ErrInvalidInput, path)
+		}
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return 0, fmt.Errorf("vestigium: stat destination: %w", err)
+	}
+	return mode, nil
+}
+
+// Save atomically persists g as a versioned JSON file at path while holding
+// the cross-process writer lock for path. It writes to a temporary file in the
+// destination directory, fsyncs, closes, and atomically renames over path so
+// readers never observe partial writes.
 func Save(path string, g *Graph) error {
 	if path == "" {
 		return fmt.Errorf("%w: path must not be empty", ErrInvalidInput)
@@ -117,23 +186,74 @@ func Save(path string, g *Graph) error {
 	if err != nil {
 		return err
 	}
+	if _, err := checkDestinationPath(path); err != nil {
+		return err
+	}
 
+	unlock, err := lockGraphPath(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	return saveDataUnlocked(path, data)
+}
+
+// Update executes fn against the graph persisted at path while holding a short
+// cross-process writer lock. It loads an existing graph or starts with an empty
+// graph when path does not yet exist, invokes fn, and validates and atomically
+// saves the graph if and only if fn returns nil.
+func Update(path string, fn func(*Graph) error) error {
+	if path == "" {
+		return fmt.Errorf("%w: path must not be empty", ErrInvalidInput)
+	}
+	if fn == nil {
+		return fmt.Errorf("%w: update callback must not be nil", ErrInvalidInput)
+	}
+	if _, err := checkDestinationPath(path); err != nil {
+		return err
+	}
+
+	unlock, err := lockGraphPath(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if _, err := checkDestinationPath(path); err != nil {
+		return err
+	}
+
+	g, err := OpenOrCreate(path)
+	if err != nil {
+		return err
+	}
+	if err := fn(g); err != nil {
+		return err
+	}
+	return saveUnlocked(path, g)
+}
+
+func saveUnlocked(path string, g *Graph) error {
+	if path == "" {
+		return fmt.Errorf("%w: path must not be empty", ErrInvalidInput)
+	}
+	data, err := MarshalJSONGraph(g)
+	if err != nil {
+		return err
+	}
+	return saveDataUnlocked(path, data)
+}
+
+func saveDataUnlocked(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("vestigium: create parent directory: %w", err)
 	}
 
-	mode := os.FileMode(0o600)
-	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: refusing to overwrite symlink %q", ErrInvalidInput, path)
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%w: destination %q is not a regular file", ErrInvalidInput, path)
-		}
-		mode = info.Mode().Perm()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("vestigium: stat destination: %w", err)
+	mode, err := checkDestinationPath(path)
+	if err != nil {
+		return err
 	}
 
 	tmp, err := os.CreateTemp(dir, ".vestigium-*.tmp")
