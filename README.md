@@ -1,4 +1,22 @@
-# vestigium
+<p align="center">
+  <img src="site/logo.svg" width="72" height="72" alt="Vestigium" />
+</p>
+
+<h1 align="center">Vestigium</h1>
+
+<p align="center">
+  <strong>Know which conclusions went stale.</strong><br />
+  Keep a graph of claims and their evidence. When evidence changes or expires, mark the dependents stale and queue the rechecks upstream first.
+</p>
+
+<p align="center">
+  <a href="https://vestigium.fyi">Website</a> ·
+  <a href="site/agents.md">Agent Brief</a> ·
+  <a href="#quickstart--cli-commands">Quickstart</a> ·
+  <a href="#automatic-rechecks-with-nectere">Rechecks with Nectere</a> ·
+  <a href="#current-limits">Limits</a> ·
+  <a href="https://catena.fyi">Catena</a>
+</p>
 
 Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe/vestigium`), written in Go 1.26 using only the Go standard library.
 
@@ -153,3 +171,7 @@ None of the integrations below are implemented in this milestone; they represent
 Run `go run ./cmd/vestigium demo` to print an example report for [Legatus](https://github.com/WillBeebe/legatus).
 
 The [Nexum ecosystem roadmap](https://github.com/WillBeebe/nexum/blob/main/docs/ECOSYSTEM_ROADMAP.md) covers signed agreements, encrypted calls with [Comlink](https://github.com/WillBeebe/comlink-client), and coordinated work with [Nectere](https://github.com/WillBeebe/nectere).
+
+## Website
+
+The static site for [vestigium.fyi](https://vestigium.fyi) lives in [site/](site/) and has no dependencies. Check it with `python3 site/build.py --check`, or run `python3 site/build.py` and serve `site/dist`. To deploy, set the Vercel root directory to `site`.
