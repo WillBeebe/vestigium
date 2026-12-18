@@ -5,6 +5,7 @@ Keep a graph of claims and their evidence. When evidence changes or expires, mar
 - Source: https://github.com/WillBeebe/vestigium
 - Website: https://vestigium.fyi/
 - Collection: https://catena.fyi (Catena, infrastructure for verifiable multi-agent cooperation)
+- [Cogitamus research](https://cogitamus.fyi/) explores how two teachers can help a frozen listener solve new problems. [Cogito](https://cogitamus.fyi/#cogito) is the individual model that chooses what to ask.
 
 ## Get Vestigium
 
