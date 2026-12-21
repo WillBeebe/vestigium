@@ -38,6 +38,9 @@ Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe
 - **Deterministic explicit-time evaluation**: `RevalidationQueue(now)`, `StaleAt(now)`, `Provenance(id, now)`, and `SummaryAt(now)` require an explicit `time.Time` so expiry checks (`now >= expiry`) are reproducible across runs and tests.
 - **Transitive invalidation & snapshot verification**: Each claim snapshots its direct dependencies' `(revision, evidence_sha256)`. Revising an upstream claim bumps its revision and transitively marks downstream dependents stale; reopening also detects silent snapshot mismatches.
 - **Sorted revalidation queue**: Stale claims are ordered upstream-first by `(topological_depth asc, expiry asc, claim_id asc)` so every stale dependency is scheduled ahead of its dependents.
+- **Speculum capsule & receipt ingestion**: `IngestCapsule`, `IngestReceipt`, and `IngestSpeculumReceipt` verify `.speculum` deterministic ZIP archives (`seal.faris` Ed25519 signature against pinned public keys, `tree_sha256`, `disclosure/redactions.json`, `.farix` entries, and `revocations/*`) as well as Speculum/Nectere JSON receipts (`speculum/comparison-report/v1`, `speculum/quorum-report/v1`, `nectere/reproduction-receipt/v1`, `speculum/receipt/v1`), mapping source, recipe, toolchain/environment, dependencies, model, signing identities, and test suite inputs into the claim DAG using only the Go standard library.
+- **Credential & claim revocation**: `RevokeClaim`, `RevokeIdentity`, and `Revoke` (verifying signed `speculum/revocation/v1` records) mark claims `revoked` (`ReasonRevoked`) and transitively cascade `upstream_revoked` (`ReasonUpstreamRevoked`) to downstream dependents.
+- **Selective re-reproduction planning**: `BuildReproPlan` computes a topologically ordered selective re-reproduction queue when any input or dependency changes, expires, or is revoked, while keeping unaffected fresh subgraphs untouched.
 
 ## Automatic rechecks with Nectere
 
@@ -123,6 +126,43 @@ go run ./cmd/vestigium stale -file ./memory.json -at 2026-12-13T12:30:00Z
 
 # List all claims evaluated at a later time (e.g., after expiry)
 go run ./cmd/vestigium list -file ./memory.json -at 2026-12-14T13:00:00Z
+```
+
+### 3. Speculum Capsules, Revocation & Selective Re-Reproduction
+
+Ingest verified `.speculum` capsules or Speculum/Nectere JSON receipts, revoke compromised claims or signing identities, and compute topological selective re-reproduction plans:
+
+```bash
+# Ingest a sealed .speculum capsule against a pinned public key (and optional revoker key)
+go run ./cmd/vestigium ingest-speculum \
+  -file ./memory.json \
+  -input ./release.speculum \
+  -key ./sealer.pub.json \
+  -at 2026-12-20T01:00:00Z
+
+# Or ingest a Speculum / Nectere JSON receipt linked to existing upstream claims
+go run ./cmd/vestigium ingest-receipt \
+  -file ./memory.json \
+  -receipt ./quorum-report.json \
+  -deps release/artifact \
+  -at 2026-12-20T01:05:00Z
+
+# Revoke a claim, a signing identity, or a signed speculum/revocation/v1 record
+go run ./cmd/vestigium revoke \
+  -file ./memory.json \
+  -identity <signer-id-or-author> \
+  -reason "rotated builder key" \
+  -ref rev-2026-01 \
+  -at 2026-12-20T02:00:00Z
+
+go run ./cmd/vestigium revoke \
+  -file ./memory.json \
+  -revocation-file ./revocation.json \
+  -revoker-key ./revoker.pub.json \
+  -at 2026-12-20T02:00:00Z
+
+# Compute the selective topological re-reproduction queue
+go run ./cmd/vestigium repro-plan -file ./memory.json -at 2026-12-20T02:00:00Z
 ```
 
 Exit codes:

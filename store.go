@@ -73,6 +73,18 @@ func UnmarshalJSONGraph(data []byte) (*Graph, error) {
 		if shaHex, err := NormalizeSHA256(c.EvidenceSHA256); err == nil {
 			c.EvidenceSHA256 = shaHex
 		}
+		if shaHex, err := validateOptionalSHA256("capsule_sha256", c.CapsuleSHA256); err == nil {
+			c.CapsuleSHA256 = shaHex
+		}
+		if shaHex, err := validateOptionalSHA256("signer_ed25519_sha256", c.SignerEd25519SHA256); err == nil {
+			c.SignerEd25519SHA256 = shaHex
+		}
+		if sigID, err := normalizeDigestOrSafeText("signer_id", c.SignerID, 256); err == nil {
+			c.SignerID = sigID
+		}
+		if recHex, err := normalizeDigestOrSafeText("recipe_digest", c.RecipeDigest, 256); err == nil {
+			c.RecipeDigest = recHex
+		}
 		if !c.Expiry.IsZero() {
 			c.Expiry = c.Expiry.UTC()
 		}
@@ -81,6 +93,9 @@ func UnmarshalJSONGraph(data []byte) (*Graph, error) {
 		}
 		if !c.UpdatedAt.IsZero() {
 			c.UpdatedAt = c.UpdatedAt.UTC()
+		}
+		if !c.RevokedAt.IsZero() {
+			c.RevokedAt = c.RevokedAt.UTC()
 		}
 		if c.DependencySnapshots != nil {
 			for k, snap := range c.DependencySnapshots {

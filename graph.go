@@ -90,7 +90,71 @@ func (g *Graph) Add(in ClaimInput, now time.Time) (Claim, error) {
 	}
 
 	snapshots := g.snapshotDependencies(deps)
-	claim := Claim{
+	claim, err := buildNewClaim(in, stmt, shaHex, author, deps, snapshots, expiryUTC, nowUTC)
+	if err != nil {
+		return Claim{}, err
+	}
+
+	g.claims[claim.ID] = claim
+	if err := g.detectCycle(); err != nil {
+		delete(g.claims, claim.ID)
+		return Claim{}, err
+	}
+	g.recomputeRevisionStaleness()
+	return cloneClaim(g.claims[claim.ID]), nil
+}
+
+func buildNewClaim(in ClaimInput, stmt, shaHex, author string, deps []string, snapshots map[string]DependencySnapshot, expiryUTC, nowUTC time.Time) (Claim, error) {
+	capsuleSHA, err := validateOptionalSHA256("capsule_sha256", in.CapsuleSHA256)
+	if err != nil {
+		return Claim{}, err
+	}
+	verdict, err := validateVerdict(in.Verdict)
+	if err != nil {
+		return Claim{}, err
+	}
+	method, err := validateOptionalSafeText("verification_method", in.VerificationMethod, 64)
+	if err != nil {
+		return Claim{}, err
+	}
+	revRef, err := validateOptionalSafeText("revocation_ref", in.RevocationRef, 256)
+	if err != nil {
+		return Claim{}, err
+	}
+	revReason, err := validateOptionalSafeText("revocation_reason", in.RevocationReason, 1024)
+	if err != nil {
+		return Claim{}, err
+	}
+	compKind, err := validateOptionalSafeText("component_kind", in.ComponentKind, 64)
+	if err != nil {
+		return Claim{}, err
+	}
+	signerID, err := normalizeDigestOrSafeText("signer_id", in.SignerID, 256)
+	if err != nil {
+		return Claim{}, err
+	}
+	signerEd, err := validateOptionalSHA256("signer_ed25519_sha256", in.SignerEd25519SHA256)
+	if err != nil {
+		return Claim{}, err
+	}
+	srcRev, err := normalizeDigestOrSafeText("source_revision", in.SourceRevision, 256)
+	if err != nil {
+		return Claim{}, err
+	}
+	recDig, err := normalizeDigestOrSafeText("recipe_digest", in.RecipeDigest, 256)
+	if err != nil {
+		return Claim{}, err
+	}
+
+	revoked := in.Revoked || verdict == "revoked"
+	var revokedAt time.Time
+	if !in.RevokedAt.IsZero() {
+		revokedAt = in.RevokedAt.UTC()
+	} else if revoked {
+		revokedAt = nowUTC
+	}
+
+	return Claim{
 		ID:                  in.ID,
 		Statement:           stmt,
 		EvidenceSHA256:      shaHex,
@@ -102,15 +166,19 @@ func (g *Graph) Add(in ClaimInput, now time.Time) (Claim, error) {
 		Revision:            1,
 		CreatedAt:           nowUTC,
 		UpdatedAt:           nowUTC,
-	}
-
-	g.claims[claim.ID] = claim
-	if err := g.detectCycle(); err != nil {
-		delete(g.claims, claim.ID)
-		return Claim{}, err
-	}
-	g.recomputeRevisionStaleness()
-	return cloneClaim(g.claims[claim.ID]), nil
+		CapsuleSHA256:       capsuleSHA,
+		Verdict:             verdict,
+		VerificationMethod:  strings.ToLower(method),
+		Revoked:             revoked,
+		RevocationRef:       revRef,
+		RevocationReason:    revReason,
+		RevokedAt:           revokedAt,
+		ComponentKind:       strings.ToLower(compKind),
+		SignerID:            signerID,
+		SignerEd25519SHA256: signerEd,
+		SourceRevision:      srcRev,
+		RecipeDigest:        recDig,
+	}, nil
 }
 
 // Revise updates an existing claim (or revalidates it against current upstream
@@ -172,6 +240,9 @@ func (g *Graph) Revise(rev ClaimRevision, now time.Time) (ReviseResult, error) {
 		}
 		candidate.Dependencies = deps
 	}
+	if err := applyClaimRevisionExtras(&candidate, rev, nowUTC); err != nil {
+		return ReviseResult{}, err
+	}
 
 	candidate.Revision = existing.Revision + 1
 	candidate.UpdatedAt = nowUTC
@@ -200,6 +271,102 @@ func (g *Graph) Revise(rev ClaimRevision, now time.Time) (ReviseResult, error) {
 		PreviousEvidence:      existing.EvidenceSHA256,
 		InvalidatedDependents: dependents,
 	}, nil
+}
+
+func applyClaimRevisionExtras(candidate *Claim, rev ClaimRevision, nowUTC time.Time) error {
+	if rev.CapsuleSHA256 != nil {
+		v, err := validateOptionalSHA256("capsule_sha256", *rev.CapsuleSHA256)
+		if err != nil {
+			return err
+		}
+		candidate.CapsuleSHA256 = v
+	}
+	if rev.Verdict != nil {
+		v, err := validateVerdict(*rev.Verdict)
+		if err != nil {
+			return err
+		}
+		candidate.Verdict = v
+	}
+	if rev.VerificationMethod != nil {
+		v, err := validateOptionalSafeText("verification_method", *rev.VerificationMethod, 64)
+		if err != nil {
+			return err
+		}
+		candidate.VerificationMethod = strings.ToLower(v)
+	}
+	if rev.RevocationRef != nil {
+		v, err := validateOptionalSafeText("revocation_ref", *rev.RevocationRef, 256)
+		if err != nil {
+			return err
+		}
+		candidate.RevocationRef = v
+	}
+	if rev.RevocationReason != nil {
+		v, err := validateOptionalSafeText("revocation_reason", *rev.RevocationReason, 1024)
+		if err != nil {
+			return err
+		}
+		candidate.RevocationReason = v
+	}
+	if rev.ComponentKind != nil {
+		v, err := validateOptionalSafeText("component_kind", *rev.ComponentKind, 64)
+		if err != nil {
+			return err
+		}
+		candidate.ComponentKind = strings.ToLower(v)
+	}
+	if rev.SignerID != nil {
+		v, err := normalizeDigestOrSafeText("signer_id", *rev.SignerID, 256)
+		if err != nil {
+			return err
+		}
+		candidate.SignerID = v
+	}
+	if rev.SignerEd25519SHA256 != nil {
+		v, err := validateOptionalSHA256("signer_ed25519_sha256", *rev.SignerEd25519SHA256)
+		if err != nil {
+			return err
+		}
+		candidate.SignerEd25519SHA256 = v
+	}
+	if rev.SourceRevision != nil {
+		v, err := normalizeDigestOrSafeText("source_revision", *rev.SourceRevision, 256)
+		if err != nil {
+			return err
+		}
+		candidate.SourceRevision = v
+	}
+	if rev.RecipeDigest != nil {
+		v, err := normalizeDigestOrSafeText("recipe_digest", *rev.RecipeDigest, 256)
+		if err != nil {
+			return err
+		}
+		candidate.RecipeDigest = v
+	}
+	if rev.Revoked != nil {
+		candidate.Revoked = *rev.Revoked
+		if !*rev.Revoked {
+			candidate.RevocationRef = ""
+			candidate.RevocationReason = ""
+			candidate.RevokedAt = time.Time{}
+		} else if candidate.RevokedAt.IsZero() {
+			candidate.RevokedAt = nowUTC
+		}
+	} else if candidate.Verdict == "revoked" && !candidate.Revoked {
+		candidate.Revoked = true
+		if candidate.RevokedAt.IsZero() {
+			candidate.RevokedAt = nowUTC
+		}
+	}
+	if rev.RevokedAt != nil {
+		if rev.RevokedAt.IsZero() {
+			candidate.RevokedAt = time.Time{}
+		} else {
+			candidate.RevokedAt = rev.RevokedAt.UTC()
+		}
+	}
+	return nil
 }
 
 // Validate checks every structural invariant of the graph: valid claim fields,
@@ -239,6 +406,9 @@ func (g *Graph) Validate() error {
 		}
 		if c.UpdatedAt.Before(c.CreatedAt) {
 			return fmt.Errorf("%w: claim %s updated_at precedes created_at", ErrInvalidInput, c.ID)
+		}
+		if err := validateClaimExtras(c); err != nil {
+			return fmt.Errorf("%w (claim %s)", err, c.ID)
 		}
 		deps, err := g.validateDependencies(c.ID, c.Dependencies)
 		if err != nil {
@@ -299,6 +469,12 @@ func (g *Graph) RevalidationQueue(now time.Time) ([]RevalidationItem, error) {
 			Confidence:           c.Confidence,
 			Expiry:               c.Expiry.UTC(),
 			Expired:              ev.expired,
+			Revoked:              ev.revoked,
+			Verdict:              c.Verdict,
+			VerificationMethod:   c.VerificationMethod,
+			ComponentKind:        c.ComponentKind,
+			CapsuleSHA256:        c.CapsuleSHA256,
+			RevocationRef:        c.RevocationRef,
 			Reasons:              slices.Clone(ev.reasons),
 			BlockingDependencies: slices.Clone(ev.blockingDeps),
 		})
@@ -332,6 +508,7 @@ func (g *Graph) StaleAt(now time.Time) ([]ClaimStatus, error) {
 			Depth:        ev.depth,
 			Stale:        ev.stale,
 			Expired:      ev.expired,
+			Revoked:      ev.revoked,
 			StaleReasons: slices.Clone(ev.reasons),
 		})
 	}
@@ -354,6 +531,7 @@ func (g *Graph) SummaryAt(now time.Time) ([]ClaimStatus, error) {
 			Depth:        ev.depth,
 			Stale:        ev.stale,
 			Expired:      ev.expired,
+			Revoked:      ev.revoked,
 			StaleReasons: slices.Clone(ev.reasons),
 		})
 	}
@@ -407,18 +585,24 @@ func (g *Graph) Provenance(id string, now time.Time) (ProvenanceReport, error) {
 		ac := g.claims[aid]
 		aev := evals[aid]
 		node := ProvenanceNode{
-			ID:             ac.ID,
-			Statement:      ac.Statement,
-			Revision:       ac.Revision,
-			EvidenceSHA256: ac.EvidenceSHA256,
-			Author:         ac.Author,
-			Confidence:     ac.Confidence,
-			Expiry:         ac.Expiry.UTC(),
-			Depth:          aev.depth,
-			Stale:          aev.stale,
-			Expired:        aev.expired,
-			StaleReasons:   slices.Clone(aev.reasons),
-			Dependencies:   slices.Clone(ac.Dependencies),
+			ID:                 ac.ID,
+			Statement:          ac.Statement,
+			Revision:           ac.Revision,
+			EvidenceSHA256:     ac.EvidenceSHA256,
+			Author:             ac.Author,
+			Confidence:         ac.Confidence,
+			Expiry:             ac.Expiry.UTC(),
+			Depth:              aev.depth,
+			Stale:              aev.stale,
+			Expired:            aev.expired,
+			Revoked:            aev.revoked,
+			Verdict:            ac.Verdict,
+			VerificationMethod: ac.VerificationMethod,
+			ComponentKind:      ac.ComponentKind,
+			CapsuleSHA256:      ac.CapsuleSHA256,
+			RevocationRef:      ac.RevocationRef,
+			StaleReasons:       slices.Clone(aev.reasons),
+			Dependencies:       slices.Clone(ac.Dependencies),
 		}
 		if snap, ok := target.DependencySnapshots[aid]; ok {
 			node.SnapshotRevision = snap.Revision
@@ -458,6 +642,7 @@ func (g *Graph) Provenance(id string, now time.Time) (ProvenanceReport, error) {
 		Depth:              ev.depth,
 		Stale:              ev.stale,
 		Expired:            ev.expired,
+		Revoked:            ev.revoked,
 		StaleReasons:       slices.Clone(ev.reasons),
 		DirectDependencies: directDeps,
 		DirectDependents:   directDependents,
@@ -467,9 +652,164 @@ func (g *Graph) Provenance(id string, now time.Time) (ProvenanceReport, error) {
 	}, nil
 }
 
+// RevokeClaim marks a single claim revoked and transitively marks all downstream
+// dependents stale with ReasonUpstreamRevoked.
+func (g *Graph) RevokeClaim(id, reason, ref string, now time.Time) (RevokeResult, error) {
+	nowUTC, err := validateNow(now)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+	existing, ok := g.claims[id]
+	if !ok {
+		return RevokeResult{}, fmt.Errorf("%w: %s", ErrClaimNotFound, id)
+	}
+	if !existing.CreatedAt.IsZero() && nowUTC.Before(existing.CreatedAt) {
+		return RevokeResult{}, fmt.Errorf("%w: revocation timestamp %s precedes claim %s created_at %s",
+			ErrInvalidInput, nowUTC.Format(time.RFC3339Nano), existing.ID, existing.CreatedAt.UTC().Format(time.RFC3339Nano))
+	}
+	cleanReason, err := validateOptionalSafeText("revocation_reason", reason, 1024)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+	if cleanReason == "" {
+		cleanReason = "claim revoked"
+	}
+	cleanRef, err := validateOptionalSafeText("revocation_ref", ref, 256)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+
+	g.applyClaimRevocation(id, cleanReason, cleanRef, nowUTC)
+	g.recomputeRevisionStaleness()
+
+	depths := g.computeDepths()
+	dependents := g.transitiveDependents(id)
+	slices.SortFunc(dependents, func(a, b string) int {
+		return comparePriority(g.claims[a], depths[a], g.claims[b], depths[b])
+	})
+
+	return RevokeResult{
+		TargetKind:            "claim",
+		TargetValue:           id,
+		RevokedClaims:         []string{id},
+		InvalidatedDependents: dependents,
+		RevocationRef:         cleanRef,
+		Reason:                cleanReason,
+		EffectiveAt:           nowUTC,
+	}, nil
+}
+
+// RevokeIdentity revokes every claim bound to the given signing identity
+// (matching signer_id, signer_ed25519_sha256, author, or identity-claim
+// evidence digest) and transitively invalidates all downstream dependents.
+func (g *Graph) RevokeIdentity(identity, reason, ref string, now time.Time) (RevokeResult, error) {
+	nowUTC, err := validateNow(now)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+	normID, err := normalizeDigestOrSafeText("identity", identity, 256)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+	if normID == "" {
+		return RevokeResult{}, fmt.Errorf("%w: identity must not be empty", ErrInvalidInput)
+	}
+	cleanReason, err := validateOptionalSafeText("revocation_reason", reason, 1024)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+	if cleanReason == "" {
+		cleanReason = "identity revoked"
+	}
+	cleanRef, err := validateOptionalSafeText("revocation_ref", ref, 256)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+
+	matched := make([]string, 0)
+	for _, id := range g.sortedIDs() {
+		c := g.claims[id]
+		if claimMatchesIdentity(c, identity, normID) {
+			if !c.CreatedAt.IsZero() && nowUTC.Before(c.CreatedAt) {
+				return RevokeResult{}, fmt.Errorf("%w: revocation timestamp %s precedes claim %s created_at %s",
+					ErrInvalidInput, nowUTC.Format(time.RFC3339Nano), c.ID, c.CreatedAt.UTC().Format(time.RFC3339Nano))
+			}
+			matched = append(matched, id)
+		}
+	}
+
+	return g.finalizeMultiRevoke("identity", normID, matched, cleanReason, cleanRef, nowUTC), nil
+}
+
+func claimMatchesIdentity(c Claim, rawIdentity, normIdentity string) bool {
+	if c.SignerID == normIdentity || c.SignerEd25519SHA256 == normIdentity {
+		return true
+	}
+	if c.Author == rawIdentity || c.Author == normIdentity {
+		return true
+	}
+	if c.ComponentKind == "identity" && c.EvidenceSHA256 == normIdentity {
+		return true
+	}
+	return false
+}
+
+func (g *Graph) finalizeMultiRevoke(targetKind, targetValue string, matched []string, reason, ref string, nowUTC time.Time) RevokeResult {
+	revokedSet := make(map[string]struct{}, len(matched))
+	for _, id := range matched {
+		revokedSet[id] = struct{}{}
+		g.applyClaimRevocation(id, reason, ref, nowUTC)
+	}
+	if len(matched) > 0 {
+		g.recomputeRevisionStaleness()
+	}
+
+	depSet := make(map[string]struct{})
+	for _, id := range matched {
+		for _, depID := range g.transitiveDependents(id) {
+			if _, alsoRevoked := revokedSet[depID]; !alsoRevoked {
+				depSet[depID] = struct{}{}
+			}
+		}
+	}
+	dependents := make([]string, 0, len(depSet))
+	for depID := range depSet {
+		dependents = append(dependents, depID)
+	}
+	depths := g.computeDepths()
+	slices.SortFunc(dependents, func(a, b string) int {
+		return comparePriority(g.claims[a], depths[a], g.claims[b], depths[b])
+	})
+	slices.Sort(matched)
+
+	return RevokeResult{
+		TargetKind:            targetKind,
+		TargetValue:           targetValue,
+		RevokedClaims:         matched,
+		InvalidatedDependents: dependents,
+		RevocationRef:         ref,
+		Reason:                reason,
+		EffectiveAt:           nowUTC,
+	}
+}
+
+func (g *Graph) applyClaimRevocation(id, reason, ref string, nowUTC time.Time) {
+	c := g.claims[id]
+	c.Revoked = true
+	c.RevocationReason = reason
+	c.RevocationRef = ref
+	c.RevokedAt = nowUTC
+	c.UpdatedAt = nowUTC
+	if c.Verdict != "" {
+		c.Verdict = "revoked"
+	}
+	g.claims[id] = c
+}
+
 type claimEval struct {
 	depth        int
 	expired      bool
+	revoked      bool
 	stale        bool
 	reasons      []StaleReason
 	blockingDeps []string
@@ -488,9 +828,10 @@ func (g *Graph) evaluateAt(now time.Time) (map[string]claimEval, error) {
 	evals := make(map[string]claimEval, len(g.claims))
 	for _, id := range order {
 		c := g.claims[id]
-		expired := !nowUTC.Before(c.Expiry)
+		expired := !nowUTC.Before(c.Expiry) || c.Verdict == "expired"
+		revoked := c.Revoked || c.Verdict == "revoked"
 		reasons := make([]StaleReason, 0)
-		if expired {
+		if !nowUTC.Before(c.Expiry) {
 			reasons = append(reasons, StaleReason{
 				Kind:     ReasonExpired,
 				SourceID: c.ID,
@@ -498,7 +839,15 @@ func (g *Graph) evaluateAt(now time.Time) (map[string]claimEval, error) {
 			})
 		}
 
+		selfExtra := selfLifecycleReasons(c)
 		nonExpiryDetected := false
+		for _, r := range selfExtra {
+			reasons = append(reasons, r)
+			if r.Kind != ReasonExpired {
+				nonExpiryDetected = true
+			}
+		}
+
 		blocking := make([]string, 0)
 		for _, depID := range c.Dependencies {
 			dep := g.claims[depID]
@@ -524,22 +873,11 @@ func (g *Graph) evaluateAt(now time.Time) (map[string]claimEval, error) {
 			if depEval.stale {
 				blocking = append(blocking, depID)
 				for _, r := range depEval.reasons {
-					if r.Kind == ReasonExpired || r.Kind == ReasonUpstreamExpired {
-						reasons = append(reasons, StaleReason{
-							Kind:     ReasonUpstreamExpired,
-							SourceID: r.SourceID,
-							ViaID:    depID,
-							Detail:   fmt.Sprintf("upstream claim %s expired (via %s)", r.SourceID, depID),
-						})
-					} else {
+					upReason, isNonExpiry := propagateUpstreamReason(r, depID)
+					if isNonExpiry {
 						nonExpiryDetected = true
-						reasons = append(reasons, StaleReason{
-							Kind:     ReasonUpstreamStale,
-							SourceID: r.SourceID,
-							ViaID:    depID,
-							Detail:   fmt.Sprintf("upstream claim %s changed (via %s)", r.SourceID, depID),
-						})
 					}
+					reasons = append(reasons, upReason)
 				}
 			}
 		}
@@ -561,6 +899,7 @@ func (g *Graph) evaluateAt(now time.Time) (map[string]claimEval, error) {
 		evals[id] = claimEval{
 			depth:        depths[id],
 			expired:      expired,
+			revoked:      revoked,
 			stale:        len(reasons) > 0,
 			reasons:      reasons,
 			blockingDeps: blocking,
@@ -578,7 +917,7 @@ func (g *Graph) recomputeRevisionStaleness() {
 	}
 	for _, id := range order {
 		c := g.claims[id]
-		reasons := make([]StaleReason, 0)
+		reasons := selfLifecycleReasons(c)
 		for _, depID := range c.Dependencies {
 			dep := g.claims[depID]
 			snap, ok := c.DependencySnapshots[depID]
@@ -599,12 +938,8 @@ func (g *Graph) recomputeRevisionStaleness() {
 			}
 			if dep.Stale {
 				for _, r := range dep.StaleReasons {
-					reasons = append(reasons, StaleReason{
-						Kind:     ReasonUpstreamStale,
-						SourceID: r.SourceID,
-						ViaID:    depID,
-						Detail:   fmt.Sprintf("upstream claim %s changed (via %s)", r.SourceID, depID),
-					})
+					upReason, _ := propagateUpstreamReason(r, depID)
+					reasons = append(reasons, upReason)
 				}
 			}
 		}
@@ -617,6 +952,109 @@ func (g *Graph) recomputeRevisionStaleness() {
 		}
 		g.claims[id] = c
 	}
+}
+
+func selfLifecycleReasons(c Claim) []StaleReason {
+	var out []StaleReason
+	if c.Revoked || c.Verdict == "revoked" {
+		detail := fmt.Sprintf("claim %s revoked", c.ID)
+		if c.RevocationReason != "" {
+			detail = fmt.Sprintf("claim %s revoked: %s", c.ID, c.RevocationReason)
+		}
+		if c.RevocationRef != "" {
+			detail += fmt.Sprintf(" (ref %s)", c.RevocationRef)
+		}
+		out = append(out, StaleReason{
+			Kind:     ReasonRevoked,
+			SourceID: c.ID,
+			Detail:   detail,
+		})
+		return out
+	}
+	if c.Verdict == "" || c.Verdict == "reproduced" {
+		return nil
+	}
+	switch c.Verdict {
+	case "signed_mismatch":
+		out = append(out, StaleReason{
+			Kind:     ReasonSpeculumMismatch,
+			SourceID: c.ID,
+			Detail:   fmt.Sprintf("claim %s speculum verdict is signed_mismatch", c.ID),
+		})
+	case "expired":
+		out = append(out, StaleReason{
+			Kind:     ReasonExpired,
+			SourceID: c.ID,
+			Detail:   fmt.Sprintf("claim %s speculum verdict is expired", c.ID),
+		})
+	default:
+		out = append(out, StaleReason{
+			Kind:     ReasonSpeculumStale,
+			SourceID: c.ID,
+			Detail:   fmt.Sprintf("claim %s speculum verdict is %s", c.ID, c.Verdict),
+		})
+	}
+	return out
+}
+
+func propagateUpstreamReason(r StaleReason, depID string) (StaleReason, bool) {
+	switch r.Kind {
+	case ReasonRevoked, ReasonUpstreamRevoked:
+		return StaleReason{
+			Kind:     ReasonUpstreamRevoked,
+			SourceID: r.SourceID,
+			ViaID:    depID,
+			Detail:   fmt.Sprintf("upstream claim %s revoked (via %s)", r.SourceID, depID),
+		}, true
+	case ReasonExpired, ReasonUpstreamExpired:
+		return StaleReason{
+			Kind:     ReasonUpstreamExpired,
+			SourceID: r.SourceID,
+			ViaID:    depID,
+			Detail:   fmt.Sprintf("upstream claim %s expired (via %s)", r.SourceID, depID),
+		}, false
+	default:
+		return StaleReason{
+			Kind:     ReasonUpstreamStale,
+			SourceID: r.SourceID,
+			ViaID:    depID,
+			Detail:   fmt.Sprintf("upstream claim %s changed (via %s)", r.SourceID, depID),
+		}, true
+	}
+}
+
+func validateClaimExtras(c Claim) error {
+	if _, err := validateOptionalSHA256("capsule_sha256", c.CapsuleSHA256); err != nil {
+		return err
+	}
+	if _, err := validateVerdict(c.Verdict); err != nil {
+		return err
+	}
+	if _, err := validateOptionalSafeText("verification_method", c.VerificationMethod, 64); err != nil {
+		return err
+	}
+	if _, err := validateOptionalSafeText("revocation_ref", c.RevocationRef, 256); err != nil {
+		return err
+	}
+	if _, err := validateOptionalSafeText("revocation_reason", c.RevocationReason, 1024); err != nil {
+		return err
+	}
+	if _, err := validateOptionalSafeText("component_kind", c.ComponentKind, 64); err != nil {
+		return err
+	}
+	if _, err := normalizeDigestOrSafeText("signer_id", c.SignerID, 256); err != nil {
+		return err
+	}
+	if _, err := validateOptionalSHA256("signer_ed25519_sha256", c.SignerEd25519SHA256); err != nil {
+		return err
+	}
+	if _, err := normalizeDigestOrSafeText("source_revision", c.SourceRevision, 256); err != nil {
+		return err
+	}
+	if _, err := normalizeDigestOrSafeText("recipe_digest", c.RecipeDigest, 256); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (g *Graph) validateDependencies(claimID string, rawDeps []string) ([]string, error) {

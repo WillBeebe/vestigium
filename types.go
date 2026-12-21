@@ -25,16 +25,23 @@ var (
 	ErrCycle             = errors.New("vestigium: dependency cycle detected")
 	ErrUnsupportedSchema = errors.New("vestigium: unsupported graph schema")
 	ErrCorruptGraph      = errors.New("vestigium: corrupt graph file")
+	ErrInvalidSignature  = errors.New("vestigium: invalid signature")
+	ErrExpired           = errors.New("vestigium: artifact or credential expired")
+	ErrTamperedCapsule   = errors.New("vestigium: tampered or invalid speculum capsule")
 )
 
 // StaleReasonKind categorizes why a claim is stale.
 type StaleReasonKind string
 
 const (
-	ReasonExpired         StaleReasonKind = "expired"
-	ReasonUpstreamRevised StaleReasonKind = "upstream_revised"
-	ReasonUpstreamExpired StaleReasonKind = "upstream_expired"
-	ReasonUpstreamStale   StaleReasonKind = "upstream_stale"
+	ReasonExpired          StaleReasonKind = "expired"
+	ReasonUpstreamRevised  StaleReasonKind = "upstream_revised"
+	ReasonUpstreamExpired  StaleReasonKind = "upstream_expired"
+	ReasonUpstreamStale    StaleReasonKind = "upstream_stale"
+	ReasonRevoked          StaleReasonKind = "revoked"
+	ReasonUpstreamRevoked  StaleReasonKind = "upstream_revoked"
+	ReasonSpeculumMismatch StaleReasonKind = "speculum_mismatch"
+	ReasonSpeculumStale    StaleReasonKind = "speculum_stale"
 )
 
 // StaleReason explains a single root or transitive cause of staleness.
@@ -67,29 +74,65 @@ type Claim struct {
 	UpdatedAt           time.Time                     `json:"updated_at"`
 	Stale               bool                          `json:"stale"`
 	StaleReasons        []StaleReason                 `json:"stale_reasons,omitempty"`
+	CapsuleSHA256       string                        `json:"capsule_sha256,omitempty"`
+	Verdict             string                        `json:"verdict,omitempty"`
+	VerificationMethod  string                        `json:"verification_method,omitempty"`
+	Revoked             bool                          `json:"revoked,omitempty"`
+	RevocationRef       string                        `json:"revocation_ref,omitempty"`
+	RevocationReason    string                        `json:"revocation_reason,omitempty"`
+	RevokedAt           time.Time                     `json:"revoked_at,omitzero"`
+	ComponentKind       string                        `json:"component_kind,omitempty"`
+	SignerID            string                        `json:"signer_id,omitempty"`
+	SignerEd25519SHA256 string                        `json:"signer_ed25519_sha256,omitempty"`
+	SourceRevision      string                        `json:"source_revision,omitempty"`
+	RecipeDigest        string                        `json:"recipe_digest,omitempty"`
 }
 
 // ClaimInput supplies the fields required to add a new claim.
 type ClaimInput struct {
-	ID             string
-	Statement      string
-	EvidenceSHA256 string
-	Author         string
-	Dependencies   []string
-	Confidence     float64
-	Expiry         time.Time
+	ID                  string
+	Statement           string
+	EvidenceSHA256      string
+	Author              string
+	Dependencies        []string
+	Confidence          float64
+	Expiry              time.Time
+	CapsuleSHA256       string
+	Verdict             string
+	VerificationMethod  string
+	Revoked             bool
+	RevocationRef       string
+	RevocationReason    string
+	RevokedAt           time.Time
+	ComponentKind       string
+	SignerID            string
+	SignerEd25519SHA256 string
+	SourceRevision      string
+	RecipeDigest        string
 }
 
 // ClaimRevision describes a revision or revalidation of an existing claim.
 // Pointer fields allow partial updates; nil fields retain their current values.
 type ClaimRevision struct {
-	ID             string
-	Statement      *string
-	EvidenceSHA256 *string
-	Author         *string
-	Dependencies   *[]string
-	Confidence     *float64
-	Expiry         *time.Time
+	ID                  string
+	Statement           *string
+	EvidenceSHA256      *string
+	Author              *string
+	Dependencies        *[]string
+	Confidence          *float64
+	Expiry              *time.Time
+	CapsuleSHA256       *string
+	Verdict             *string
+	VerificationMethod  *string
+	Revoked             *bool
+	RevocationRef       *string
+	RevocationReason    *string
+	RevokedAt           *time.Time
+	ComponentKind       *string
+	SignerID            *string
+	SignerEd25519SHA256 *string
+	SourceRevision      *string
+	RecipeDigest        *string
 }
 
 // ReviseResult reports the revised claim and any dependents marked stale.
@@ -98,6 +141,17 @@ type ReviseResult struct {
 	PreviousRevision      uint64   `json:"previous_revision"`
 	PreviousEvidence      string   `json:"previous_evidence_sha256"`
 	InvalidatedDependents []string `json:"invalidated_dependents"`
+}
+
+// RevokeResult reports the claims revoked and dependents transitively marked stale.
+type RevokeResult struct {
+	TargetKind            string    `json:"target_kind"`
+	TargetValue           string    `json:"target_value"`
+	RevokedClaims         []string  `json:"revoked_claims"`
+	InvalidatedDependents []string  `json:"invalidated_dependents"`
+	RevocationRef         string    `json:"revocation_ref,omitempty"`
+	Reason                string    `json:"reason"`
+	EffectiveAt           time.Time `json:"effective_at"`
 }
 
 // RevalidationItem represents one stale claim ordered in the revalidation queue.
@@ -110,6 +164,12 @@ type RevalidationItem struct {
 	Confidence           float64       `json:"confidence"`
 	Expiry               time.Time     `json:"expiry"`
 	Expired              bool          `json:"expired"`
+	Revoked              bool          `json:"revoked,omitempty"`
+	Verdict              string        `json:"verdict,omitempty"`
+	VerificationMethod   string        `json:"verification_method,omitempty"`
+	ComponentKind        string        `json:"component_kind,omitempty"`
+	CapsuleSHA256        string        `json:"capsule_sha256,omitempty"`
+	RevocationRef        string        `json:"revocation_ref,omitempty"`
 	Reasons              []StaleReason `json:"reasons"`
 	BlockingDependencies []string      `json:"blocking_dependencies"`
 }
@@ -132,6 +192,12 @@ type ProvenanceNode struct {
 	Depth                  int           `json:"depth"`
 	Stale                  bool          `json:"stale"`
 	Expired                bool          `json:"expired"`
+	Revoked                bool          `json:"revoked,omitempty"`
+	Verdict                string        `json:"verdict,omitempty"`
+	VerificationMethod     string        `json:"verification_method,omitempty"`
+	ComponentKind          string        `json:"component_kind,omitempty"`
+	CapsuleSHA256          string        `json:"capsule_sha256,omitempty"`
+	RevocationRef          string        `json:"revocation_ref,omitempty"`
 	StaleReasons           []StaleReason `json:"stale_reasons,omitempty"`
 	Dependencies           []string      `json:"dependencies"`
 	SnapshotRevision       uint64        `json:"snapshot_revision,omitempty"`
@@ -146,6 +212,7 @@ type ProvenanceReport struct {
 	Depth              int              `json:"depth"`
 	Stale              bool             `json:"stale"`
 	Expired            bool             `json:"expired"`
+	Revoked            bool             `json:"revoked,omitempty"`
 	StaleReasons       []StaleReason    `json:"stale_reasons,omitempty"`
 	DirectDependencies []string         `json:"direct_dependencies"`
 	DirectDependents   []string         `json:"direct_dependents"`
@@ -160,6 +227,7 @@ type ClaimStatus struct {
 	Depth        int           `json:"depth"`
 	Stale        bool          `json:"stale"`
 	Expired      bool          `json:"expired"`
+	Revoked      bool          `json:"revoked,omitempty"`
 	StaleReasons []StaleReason `json:"stale_reasons,omitempty"`
 }
 
@@ -270,4 +338,59 @@ func validateNow(now time.Time) (time.Time, error) {
 		return time.Time{}, ErrInvalidTime
 	}
 	return now.UTC(), nil
+}
+
+func validateOptionalSHA256(field, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if len(trimmed) != 64 {
+		return "", fmt.Errorf("%w: %s must be 64 hex characters, got %d", ErrInvalidInput, field, len(trimmed))
+	}
+	decoded, err := hex.DecodeString(trimmed)
+	if err != nil || len(decoded) != sha256.Size {
+		return "", fmt.Errorf("%w: %s must be valid hexadecimal", ErrInvalidInput, field)
+	}
+	return hex.EncodeToString(decoded), nil
+}
+
+func validateOptionalSafeText(field, raw string, maxLen int) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if len(trimmed) > maxLen {
+		return "", fmt.Errorf("%w: %s exceeds %d characters", ErrInvalidInput, field, maxLen)
+	}
+	for _, r := range trimmed {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("%w: %s contains control character", ErrInvalidInput, field)
+		}
+	}
+	return trimmed, nil
+}
+
+func normalizeDigestOrSafeText(field, raw string, maxLen int) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if sha, err := NormalizeSHA256(trimmed); err == nil {
+		return sha, nil
+	}
+	return validateOptionalSafeText(field, trimmed, maxLen)
+}
+
+func validateVerdict(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	switch trimmed {
+	case "reproduced", "signed_mismatch", "unverifiable", "unavailable", "inconclusive", "stale", "expired", "revoked":
+		return trimmed, nil
+	default:
+		return "", fmt.Errorf("%w: unknown speculum verdict %q", ErrInvalidInput, raw)
+	}
 }
