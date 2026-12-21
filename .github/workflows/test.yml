@@ -6,35 +6,34 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOWORK: "off"
 
 jobs:
-  test:
-    name: Test and validate demo
+  static-and-site:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      GOWORK: "off"
-
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - name: Set up Go from go.mod
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-
       - name: Check website links and setup brief
-        run: go run ./cmd/vestigium-site --check
-
-      - name: Check formatting (gofmt)
+        shell: bash
+        run: go run -mod=readonly ./cmd/vestigium-site --check
+      - name: Check formatting (gofmt) and vet
         shell: bash
         run: |
           set -euo pipefail
@@ -44,23 +43,66 @@ jobs:
             echo "$unformatted" >&2
             exit 1
           fi
+          go vet -mod=readonly ./...
 
-      - name: Vet and test root module
+  test-root:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set up Go from go.mod
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Test root module
         shell: bash
         run: |
           set -euo pipefail
-          go vet ./...
-          go test -race -count=1 ./...
+          go test -mod=readonly -race -count=1 ./...
 
+  test-examples:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set up Go from go.mod
+        if: hashFiles('examples/handoff/go.mod') != ''
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
       - name: Vet and test nested examples/handoff module
         if: hashFiles('examples/handoff/go.mod') != ''
         working-directory: examples/handoff
         shell: bash
         run: |
           set -euo pipefail
-          go vet ./...
-          go test -race -count=1 ./...
+          go vet -mod=readonly ./...
+          go test -mod=readonly -race -count=1 ./...
 
+  demo:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set up Go from go.mod
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
       - name: Validate demo output (agent-report/v1)
         shell: bash
         run: |
@@ -77,10 +119,47 @@ jobs:
           stdout_file="${tmp_dir}/${project}.json"
           stderr_file="${tmp_dir}/${project}.stderr.log"
 
-          if ! go run "./cmd/${project}" demo >"$stdout_file" 2>"$stderr_file"; then
+          if ! go run -mod=readonly "./cmd/${project}" demo >"$stdout_file" 2>"$stderr_file"; then
             echo "Demo failed for ${project}:" >&2
             cat "$stderr_file" >&2
             exit 1
           fi
 
-          go run ./cmd/vestigium-site --validate-report "$stdout_file" --project "$project"
+          go run -mod=readonly ./cmd/vestigium-site --validate-report "$stdout_file" --project "$project"
+
+  test:
+    name: Test and validate demo
+    if: always()
+    needs:
+      - static-and-site
+      - test-root
+      - test-examples
+      - demo
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all parallel test jobs succeeded
+        shell: bash
+        env:
+          RES_STATIC: ${{ needs.static-and-site.result }}
+          RES_ROOT: ${{ needs.test-root.result }}
+          RES_EXAMPLES: ${{ needs.test-examples.result }}
+          RES_DEMO: ${{ needs.demo.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for pair in \
+            "static-and-site:${RES_STATIC}" \
+            "test-root:${RES_ROOT}" \
+            "test-examples:${RES_EXAMPLES}" \
+            "demo:${RES_DEMO}"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            echo "${name}: ${res}"
+            if [ "$res" != "success" ]; then
+              echo "::error::Required upstream job '${name}' did not succeed (result=${res})"
+              failed=1
+            fi
+          done
+          exit "$failed"
