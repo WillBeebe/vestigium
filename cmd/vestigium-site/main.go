@@ -19,7 +19,7 @@ import (
 
 var (
 	pages       = []string{"."}
-	sharedFiles = []string{"style.css", "site.js", "favicon.ico", "robots.txt", "sitemap.xml"}
+	sharedFiles = []string{"style.css", "identity.css", "site.js", "identity.js", "device-dark.svg", "device-light.svg", "favicon.ico", "robots.txt", "sitemap.xml"}
 	perPage     = []string{"index.html", "agents.md", "logo.svg", "favicon.svg", "favicon.png"}
 	configFile  = "vercel.json"
 

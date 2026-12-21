@@ -118,6 +118,14 @@
       e.preventDefault();
       if (a.classList.contains("skip")) { one("main").focus(); return; }
       var hash = a.getAttribute("href");
+      var targetId = hash.slice(1);
+      var targetEl = targetId && targetId.indexOf("/") < 0 ? document.getElementById(targetId) : null;
+      if (targetEl && !views.some(function (v) { return v.id === targetId; })) {
+        var hostView = targetEl.closest(".view");
+        if (hostView && hostView.hidden) render("#" + hostView.id);
+        targetEl.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        return;
+      }
       if (opts.history) { try { history.pushState(null, "", hash); } catch (err) { /* file:// or sandbox */ } }
       render(hash);
     });
@@ -170,6 +178,30 @@
 })();
 
 (function () {
-  function start() { window.initSite(document, { history: true }); }
+  function initThemeToggle() {
+    var btn = document.querySelector("[data-eco-theme-toggle]");
+    if (!btn) return;
+    var root = document.documentElement;
+    var sig = root.getAttribute("data-theme") === "light" ? "light" : "dark";
+    function syncButton(theme) {
+      var isLight = theme === "light";
+      btn.setAttribute("aria-pressed", String(theme !== sig));
+      btn.textContent = isLight ? "Dark mode" : "Light mode";
+      btn.setAttribute("aria-label", isLight ? "Switch to dark mode" : "Switch to light mode");
+    }
+    btn.hidden = false;
+    syncButton(sig);
+    btn.addEventListener("click", function () {
+      var cur = root.getAttribute("data-theme") === "light" ? "light" : "dark";
+      var next = cur === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      syncButton(next);
+      document.dispatchEvent(new CustomEvent("catena:theme-change", { detail: { theme: next } }));
+    });
+  }
+  function start() {
+    window.initSite(document, { history: true });
+    initThemeToggle();
+  }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

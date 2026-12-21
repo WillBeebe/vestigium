@@ -1,0 +1,710 @@
+/* Catena 1.0 bespoke world stylesheet — 09 Vestigium (The cold trail) */
+/* Signature polarity: dark. Zero external fonts, zero imports. */
+
+[data-world="vestigium"] {
+  --cid-bg: #143f36;
+  --cid-surface: #1a4d42;
+  --cid-surface-alt: #215c50;
+  --cid-ink: #fff6d9;
+  --cid-ink-muted: #c9d9c3;
+  --cid-accent: #ffc157;
+  --cid-accent-2: #bad1b9;
+  --cid-accent-ink: #143f36;
+  --cid-link: #ffc157;
+  --cid-highlight: #ffc157;
+  --cid-border: #306e60;
+  --cid-border-strong: #ffc157;
+  --bg: #143f36;
+  --bg-canvas: #143f36;
+  --bg-panel: #1a4d42;
+  --bg-card: #1a4d42;
+  --bg-sec: #215c50;
+  --surface: #1a4d42;
+  --paper: #143f36;
+  --fg: #fff6d9;
+  --fg-dim: #c9d9c3;
+  --fg-mute: #c9d9c3;
+  --ink: #fff6d9;
+  --ink-dim: #c9d9c3;
+  --ink-mute: #c9d9c3;
+  --accent: #ffc157;
+  --second: #bad1b9;
+  --line: #306e60;
+  --line-hi: #ffc157;
+  --border: #306e60;
+  --cid-font-display: Georgia, 'Times New Roman', serif;
+  --cid-font-body: 'Adwaita Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, Helvetica, sans-serif;
+  --cid-font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
+  --cid-display-weight: 400;
+  --cid-display-style: italic;
+  --cid-display-tracking: -0.025em;
+  background-color: var(--cid-bg);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-body);
+  min-height: 100%;
+}
+
+:where(:root[data-theme="light"]) [data-world="vestigium"]:not([data-world-mode="native"]),
+[data-world="vestigium"][data-theme="light"]:not([data-world-mode="native"]),
+[data-world="vestigium"][data-world-mode="alt"] {
+  --cid-bg: #f5f2e6;
+  --cid-surface: #ffffff;
+  --cid-surface-alt: #e6ece4;
+  --cid-ink: #143f36;
+  --cid-ink-muted: #3d6157;
+  --cid-accent: #9e5f00;
+  --cid-accent-2: #1f6858;
+  --cid-accent-ink: #ffffff;
+  --cid-link: #7d4a00;
+  --cid-highlight: #b36b00;
+  --cid-border: #c5d1c4;
+  --cid-border-strong: #143f36;
+  --bg: #f5f2e6;
+  --bg-canvas: #f5f2e6;
+  --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-sec: #e6ece4;
+  --surface: #ffffff;
+  --paper: #f5f2e6;
+  --fg: #143f36;
+  --fg-dim: #3d6157;
+  --fg-mute: #3d6157;
+  --ink: #143f36;
+  --ink-dim: #3d6157;
+  --ink-mute: #3d6157;
+  --accent: #9e5f00;
+  --second: #1f6858;
+  --line: #c5d1c4;
+  --line-hi: #143f36;
+  --border: #c5d1c4;
+}
+
+[data-world="vestigium"][data-world-mode="native"] {
+  --cid-bg: #143f36;
+  --cid-surface: #1a4d42;
+  --cid-surface-alt: #215c50;
+  --cid-ink: #fff6d9;
+  --cid-ink-muted: #c9d9c3;
+  --cid-accent: #ffc157;
+  --cid-accent-2: #bad1b9;
+  --cid-accent-ink: #143f36;
+  --cid-link: #ffc157;
+  --cid-highlight: #ffc157;
+  --cid-border: #306e60;
+  --cid-border-strong: #ffc157;
+  --bg: #143f36;
+  --bg-canvas: #143f36;
+  --bg-panel: #1a4d42;
+  --bg-card: #1a4d42;
+  --bg-sec: #215c50;
+  --surface: #1a4d42;
+  --paper: #143f36;
+  --fg: #fff6d9;
+  --fg-dim: #c9d9c3;
+  --fg-mute: #c9d9c3;
+  --ink: #fff6d9;
+  --ink-dim: #c9d9c3;
+  --ink-mute: #c9d9c3;
+  --accent: #ffc157;
+  --second: #bad1b9;
+  --line: #306e60;
+  --line-hi: #ffc157;
+  --border: #306e60;
+}
+
+[data-world="vestigium"][data-world-mode="alt"] {
+  --cid-bg: #f5f2e6;
+  --cid-surface: #ffffff;
+  --cid-surface-alt: #e6ece4;
+  --cid-ink: #143f36;
+  --cid-ink-muted: #3d6157;
+  --cid-accent: #9e5f00;
+  --cid-accent-2: #1f6858;
+  --cid-accent-ink: #ffffff;
+  --cid-link: #7d4a00;
+  --cid-highlight: #b36b00;
+  --cid-border: #c5d1c4;
+  --cid-border-strong: #143f36;
+  --bg: #f5f2e6;
+  --bg-canvas: #f5f2e6;
+  --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-sec: #e6ece4;
+  --surface: #ffffff;
+  --paper: #f5f2e6;
+  --fg: #143f36;
+  --fg-dim: #3d6157;
+  --fg-mute: #3d6157;
+  --ink: #143f36;
+  --ink-dim: #3d6157;
+  --ink-mute: #3d6157;
+  --accent: #9e5f00;
+  --second: #1f6858;
+  --line: #c5d1c4;
+  --line-hi: #143f36;
+  --border: #c5d1c4;
+}
+
+[data-world="vestigium"] h1,
+[data-world="vestigium"] h2,
+[data-world="vestigium"] .cid-title {
+  font-family: var(--cid-font-display);
+  font-weight: var(--cid-display-weight);
+  font-style: var(--cid-display-style);
+  letter-spacing: var(--cid-display-tracking);
+  color: var(--cid-ink);
+}
+
+[data-world="vestigium"] code,
+[data-world="vestigium"] pre,
+[data-world="vestigium"] .mono,
+[data-world="vestigium"] .cid-mono {
+  font-family: var(--cid-font-mono);
+}
+
+[data-world="vestigium"] a {
+  color: var(--cid-link);
+}
+
+[data-world="vestigium"] a:focus-visible,
+[data-world="vestigium"] button:focus-visible,
+[data-world="vestigium"] input:focus-visible,
+[data-world="vestigium"] select:focus-visible {
+  outline: 3px solid var(--cid-highlight);
+  outline-offset: 3px;
+}
+
+[data-world="vestigium"] .cid-hero {
+  background: var(--cid-bg);
+  color: var(--cid-ink);
+  padding: clamp(24px, 3.8vw, 52px) clamp(16px, 3vw, 40px);
+  border-bottom: 1px solid var(--cid-border);
+}
+
+[data-world="vestigium"] .cid-hero-in {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
+  gap: clamp(20px, 3.2vw, 48px);
+  align-items: start;
+}
+
+[data-world="vestigium"] .cid-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="vestigium"] .cid-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cid-border-strong);
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-weight: 700;
+}
+
+[data-world="vestigium"] .cid-title {
+  margin: 0 0 14px;
+  font-size: clamp(30px, 4.2vw, 56px);
+  line-height: 1.04;
+}
+
+[data-world="vestigium"] .cid-headline {
+  margin: 0 0 14px;
+  font-family: var(--cid-font-display);
+  font-size: clamp(19px, 2vw, 25px);
+  line-height: 1.28;
+  color: var(--cid-ink);
+}
+
+[data-world="vestigium"] .cid-lead {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+  max-width: 58ch;
+  font-size: 15.5px;
+  line-height: 1.58;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="vestigium"] .cid-lead p {
+  margin: 0;
+}
+
+[data-world="vestigium"] .cid-turn {
+  margin: 0 0 18px;
+  padding: 12px 15px;
+  border-left: 3px solid var(--cid-accent);
+  background: var(--cid-surface);
+  color: var(--cid-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+[data-world="vestigium"] .cid-stage-card {
+  background: var(--cid-surface);
+  border: 1px solid var(--cid-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+[data-world="vestigium"] .cid-stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+[data-world="vestigium"] .cid-stage-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+[data-world="vestigium"] .cid-stage-help {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="vestigium"] .cid-stage {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--cid-border);
+  user-select: none;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+
+[data-world="vestigium"] .cid-stage.cid-drag {
+  cursor: ew-resize;
+}
+
+[data-world="vestigium"] .cid-stage.cid-hold {
+  touch-action: none;
+}
+
+[data-world="vestigium"] .cid-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 3;
+}
+
+[data-world="vestigium"] .cid-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+[data-world="vestigium"] .cid-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 1.5px solid var(--cid-border-strong);
+  border-radius: 7px;
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-body);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+[data-world="vestigium"] .cid-btn:hover {
+  border-color: var(--cid-accent);
+  background: var(--cid-bg);
+}
+
+[data-world="vestigium"] .cid-btn[aria-pressed="true"],
+[data-world="vestigium"] .cid-btn.cid-btn-strong {
+  background: var(--cid-accent);
+  color: var(--cid-accent-ink);
+  border-color: var(--cid-accent);
+}
+
+[data-world="vestigium"] .cid-btn-reset {
+  margin-left: auto;
+  border-style: dashed;
+  background: transparent;
+}
+
+[data-world="vestigium"] .cid-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--cid-ink);
+}
+
+[data-world="vestigium"] .cid-slider input {
+  flex: 1;
+  min-width: 100px;
+  height: 44px;
+  accent-color: var(--cid-accent);
+  cursor: ew-resize;
+}
+
+[data-world="vestigium"] .cid-slider output {
+  font-family: var(--cid-font-mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--cid-link);
+  white-space: nowrap;
+}
+
+[data-world="vestigium"] .cid-reply {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--cid-surface-alt);
+  border: 1px solid var(--cid-border);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--cid-ink);
+}
+
+[data-world="vestigium"] .cid-disclosure {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="vestigium"] .cid-device-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cid-border);
+}
+
+[data-world="vestigium"] .cid-device-mark svg {
+  display: block;
+  width: 68px;
+  height: auto;
+}
+
+[data-world="vestigium"] .cid-device-meta {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="vestigium"] .cid-device-meta strong {
+  color: var(--cid-ink);
+}
+
+[data-world="vestigium"] .cid-noscript {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--cid-border-strong);
+  border-radius: 8px;
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* Harmonize host site sections inside [data-world] without overriding .bp-sheet blueprints */
+[data-world="vestigium"] .card,
+[data-world="vestigium"] .panel,
+[data-world="vestigium"] .box,
+[data-world="vestigium"] pre {
+  background-color: var(--cid-surface);
+  border-color: var(--cid-border);
+  color: var(--cid-ink);
+}
+
+[data-world="vestigium"] {
+  background-image:
+    radial-gradient(65% 55% at 78% 12%, rgba(241, 228, 172, 0.08), transparent 65%);
+}
+[data-world="vestigium"] .cid-stage-card {
+  border: 1.5px dashed var(--cid-border-strong);
+  border-radius: 10px;
+}
+
+@media (max-width: 960px) {
+  [data-world="vestigium"] .cid-hero-in {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-world="vestigium"] *,
+  [data-world="vestigium"] *::before,
+  [data-world="vestigium"] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ── Vestigium Host Site World Takeover (09 · The cold trail) ── */
+.cid-has-world .rail {
+  background: #0b0e18;
+  border-bottom: 1px solid #262d3f;
+  color: #cbd2e2;
+}
+.cid-has-world .rail nav {
+  padding-block: 4px;
+  gap: 2px clamp(10px, 1.8vw, 20px);
+  align-items: center;
+}
+.cid-has-world .rail a {
+  min-height: 44px;
+  color: #c7cfe0;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.cid-has-world .rail a:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cid-has-world .rail a:first-child {
+  color: #ffffff;
+  font-weight: 700;
+}
+.cid-has-world .rail .engineering {
+  color: #8fe0ea;
+  font-weight: 650;
+}
+.cid-has-world .rail .cid-eco-toggle {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid #353f59;
+  background: #14192a;
+  color: #e9edf7;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cid-has-world .rail .cid-eco-toggle:hover {
+  border-color: #ffc157;
+  background: #1c233a;
+  color: #ffffff;
+}
+.cid-has-world .rail .cid-eco-toggle:focus-visible,
+.cid-has-world .rail a:focus-visible {
+  outline: 2px solid #ffc157;
+  outline-offset: 2px;
+}
+
+.cid-world[data-world="vestigium"] {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  color-scheme: dark;
+  --raised: #1a4d42;
+  --layer: #215c50;
+  --dim: #c9d9c3;
+  --opposite: #143f36;
+  --mint: #8be5b5;
+  --warm: #ffc157;
+  --cid-contour-glow: rgba(241, 228, 172, 0.08);
+  background-image:
+    radial-gradient(65% 55% at 78% 12%, var(--cid-contour-glow), transparent 65%);
+}
+:where(:root[data-theme="light"]) .cid-world[data-world="vestigium"]:not([data-world-mode="native"]),
+.cid-world[data-world="vestigium"][data-theme="light"]:not([data-world-mode="native"]),
+.cid-world[data-world="vestigium"][data-world-mode="alt"] {
+  color-scheme: light;
+  --raised: #ffffff;
+  --layer: #e6ece4;
+  --dim: #3d6157;
+  --opposite: #ffffff;
+  --mint: #186a4e;
+  --warm: #9e5f00;
+  --cid-contour-glow: rgba(20, 63, 54, 0.045);
+}
+.cid-world[data-world="vestigium"][data-world-mode="native"] {
+  color-scheme: dark;
+  --raised: #1a4d42;
+  --layer: #215c50;
+  --dim: #c9d9c3;
+  --opposite: #143f36;
+  --mint: #8be5b5;
+  --warm: #ffc157;
+  --cid-contour-glow: rgba(241, 228, 172, 0.08);
+}
+
+[data-world="vestigium"] header {
+  background: var(--cid-surface);
+  border-bottom: 1.5px dashed var(--cid-border);
+}
+[data-world="vestigium"] .brand {
+  font-family: var(--cid-font-display);
+  font-style: italic;
+  font-size: 25px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--cid-ink);
+}
+[data-world="vestigium"] .cid-brand-tag {
+  font-family: var(--cid-font-mono);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--cid-border-strong);
+  background: var(--cid-surface-alt);
+  color: var(--cid-link);
+}
+[data-world="vestigium"] .primary a {
+  color: var(--cid-ink-muted);
+}
+[data-world="vestigium"] .primary a:is([aria-current], :hover) {
+  color: var(--cid-link);
+}
+[data-world="vestigium"] .action,
+[data-world="vestigium"] .small {
+  min-height: 44px;
+  border-radius: 7px;
+  background: var(--cid-accent);
+  color: var(--cid-accent-ink);
+}
+[data-world="vestigium"] .action:hover,
+[data-world="vestigium"] .small:hover {
+  color: var(--cid-accent-ink);
+}
+[data-world="vestigium"] .cid-hero-in {
+  max-width: 1160px;
+}
+[data-world="vestigium"] .cid-hero-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+[data-world="vestigium"] .cid-trail-wrap {
+  padding-top: clamp(28px, 4vw, 48px);
+}
+[data-world="vestigium"] .view {
+  padding-top: 0;
+}
+[data-world="vestigium"] #inspector,
+[data-world="vestigium"] #guide {
+  padding-top: clamp(26px, 4vw, 48px);
+}
+[data-world="vestigium"] .cid-section-title {
+  font-family: var(--cid-font-display);
+  font-style: italic;
+  font-size: clamp(28px, 3.8vw, 44px);
+  line-height: 1.08;
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  color: var(--cid-ink);
+}
+[data-world="vestigium"] .panel,
+[data-world="vestigium"] .checks a,
+[data-world="vestigium"] .artifact,
+[data-world="vestigium"] .commands,
+[data-world="vestigium"] .chapters-body article {
+  border-radius: 10px;
+  border-color: var(--cid-border);
+}
+[data-world="vestigium"] .panel {
+  border: 1.5px dashed var(--cid-border-strong);
+}
+[data-world="vestigium"] .bar {
+  background: var(--cid-surface-alt);
+  border-bottom: 1px dashed var(--cid-border);
+}
+[data-world="vestigium"] .map {
+  background-color: var(--cid-bg);
+}
+[data-world="vestigium"] .emblem,
+[data-world="vestigium"] .checks a {
+  background: var(--cid-surface);
+}
+[data-world="vestigium"] .eyebrow {
+  color: var(--cid-link);
+}
+[data-world="vestigium"] .deck,
+[data-world="vestigium"] .reading p,
+[data-world="vestigium"] .notes p,
+[data-world="vestigium"] .features p,
+[data-world="vestigium"] .outcome,
+[data-world="vestigium"] .foot,
+[data-world="vestigium"] dt,
+[data-world="vestigium"] .hint {
+  color: var(--cid-ink-muted);
+}
+[data-world="vestigium"] .more,
+[data-world="vestigium"] .notes a,
+[data-world="vestigium"] .chapters-body a {
+  color: var(--cid-link);
+}
+[data-world="vestigium"] .timeline a[aria-current],
+[data-world="vestigium"] .timeline a:hover,
+[data-world="vestigium"] .chapters a[aria-current],
+[data-world="vestigium"] .chapters a:hover {
+  color: var(--cid-link);
+}
+.site[data-page="guide"] [data-world="vestigium"] .brand {
+  font-size: 25px;
+}
+.site[data-page="guide"] [data-world="vestigium"] .action {
+  border-radius: 7px;
+}
+[data-world="vestigium"] #guide em {
+  color: var(--cid-link);
+}
+[data-world="vestigium"] .chapters-body article {
+  background: var(--cid-surface);
+  border: 1px solid var(--cid-border);
+}
+[data-world="vestigium"] footer {
+  border-top: 1px dashed var(--cid-border);
+  color: var(--cid-ink-muted);
+}
+[data-world="vestigium"] .cid-footer-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+[data-world="vestigium"] .cid-footer-device svg {
+  width: 44px;
+  height: auto;
+  display: block;
+}
+@media (max-width: 740px) {
+  .cid-has-world .rail nav {
+    justify-content: flex-start;
+  }
+  [data-world="vestigium"] .cid-brand-tag {
+    display: none;
+  }
+}

@@ -1,13 +1,25 @@
 <p align="center">
-  <img src="site/logo.svg" width="72" height="72" alt="Vestigium" />
+  <img src="assets/logo.svg" width="72" height="72" alt="Vestigium" />
 </p>
 
 <h1 align="center">Vestigium</h1>
 
 <p align="center">
-  <strong>Know which conclusions went stale.</strong><br />
-  Keep a graph of claims and their evidence. When evidence changes or expires, mark the dependents stale and queue the rechecks upstream first.
+  <em>ves·ti·gi·um</em> (Lat. “trace”) — <strong>One test result expired at midnight. What still stands?</strong><br />
+  Evidence-dependency tracing and selective upstream-first rechecks so untouched branches stay standing.
 </p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/stack-light.svg" />
+    <img src="assets/stack-dark.svg" width="840" height="176" alt="Vestigium dark header plate: The cold trail — etched parchment contour rings and dotted amber survey fork on pine green" />
+  </picture>
+</p>
+
+> The release recommendation relied on a safety review. The safety review relied on that test. Both need another look. The independent build comparison took a different path — leave it alone.
+>
+> Vestigium follows the evidence through your claims and puts the rechecks in order, starting at the source, so you can walk away from work you know you do not need to repeat.
 
 <p align="center">
   <a href="https://vestigium.fyi">Website</a> ·
@@ -19,11 +31,13 @@
 </p>
 
 <p align="center">
-  <a href="https://catena.fyi/">Catena</a> ·
+  <a href="https://catena.fyi/">Catena 1.0</a> ·
   <a href="https://comlink.fyi/">Comlink</a> ·
   <a href="https://nexum.fyi/">Nexum</a> ·
   <a href="https://fari.fyi/">Fari</a> ·
   <a href="https://nectere.fyi/">Nectere</a> ·
+  <a href="https://speculum.fyi/">Speculum</a> ·
+  <a href="https://catena.fyi/atlas.html">Atlas</a> ·
   <a href="https://catena.fyi/engineering.html">Engineering</a>
 </p>
 

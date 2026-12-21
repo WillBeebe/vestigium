@@ -1,48 +1,55 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#080b13" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
-<title>Vestigium — Know which conclusions went stale</title>
-<meta name="description" content="Keep a graph of claims and their evidence. When evidence changes or expires, mark the dependents stale and queue the rechecks upstream first.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#143f36" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f2e6" media="(prefers-color-scheme: light)">
+<title>Vestigium — The cold trail · Know which conclusions went stale</title>
+<meta name="description" content="One test result expired at midnight. What still stands? Keep a graph of claims and their evidence, trace invalidations from the source, and order rechecks upstream first.">
 <link rel="canonical" href="https://vestigium.fyi/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://vestigium.fyi/">
-<meta property="og:title" content="Vestigium — Know which conclusions went stale">
-<meta property="og:description" content="Keep a graph of claims and their evidence. When evidence changes or expires, mark the dependents stale and queue the rechecks upstream first.">
+<meta property="og:title" content="Vestigium — The cold trail · Know which conclusions went stale">
+<meta property="og:description" content="One test result expired at midnight. What still stands? Keep a graph of claims and their evidence, trace invalidations from the source, and order rechecks upstream first.">
 <meta property="og:image" content="https://vestigium.fyi/favicon.png">
 <meta name="twitter:card" content="summary">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <link rel="icon" type="image/png" href="./favicon.png" sizes="128x128">
 <link rel="icon" href="./favicon.ico" sizes="any">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./identity.css">
 <script src="./site.js" defer></script>
+<script src="./identity.js" defer></script>
 </head>
 <body>
-<div class="site" data-page="lead" data-name="Vestigium" data-default="queue" style="--accent-l:#476b0c;--accent-d:#b7e372;--second-l:#2b5fc2;--second-d:#80afff">
+<div class="site cid-has-world" data-page="lead" data-name="Vestigium" data-default="queue">
 <a href="#main" class="skip">Skip to content</a>
-<div class="rail"><nav class="wrap network" aria-label="Ecosystem">
-  <a href="https://catena.fyi/">Catena</a>
+<div class="rail"><nav class="wrap network" aria-label="Catena ecosystem">
+  <a href="https://catena.fyi/">Catena 1.0</a>
   <a href="https://comlink.fyi/">Comlink</a>
   <a href="https://nexum.fyi/">Nexum</a>
   <a href="https://fari.fyi/">Fari</a>
   <a href="https://nectere.fyi/">Nectere</a>
+  <a href="https://speculum.fyi/">Speculum</a>
   <a class="engineering" href="https://catena.fyi/engineering.html">Engineering</a>
+  <a href="https://catena.fyi/atlas.html">Atlas</a>
   <a href="https://catena.fyi/#collection">Collection</a>
   <a href="https://github.com/WillBeebe/vestigium" target="_blank" rel="noopener">GitHub ↗</a>
+  <button type="button" class="cid-eco-toggle" data-eco-theme-toggle aria-pressed="false" hidden>Light mode</button>
 </nav></div>
+<div class="cid-world" data-world="vestigium">
 <header><div class="wrap top">
 <a class="brand" href="#trace" aria-label="Vestigium home">
-<svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36" fill="none" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"><path class="mk-a" d="M6 29c4-10 8 2 12-8s6-8 9-10" stroke-dasharray="0.1 5.2"/><circle class="mk-b" cx="28.5" cy="8.5" r="3.5"/></svg>vestigium</a>
+<img src="./logo.svg" width="34" height="34" alt="" aria-hidden="true"><span>Vestigium</span><span class="cid-brand-tag">09 · Trace</span></a>
 <nav class="primary" aria-label="Vestigium">
   <a href="#trace">Trace</a><a href="#inspector">Inspector</a><a href="#guide">Guide</a>
 </nav>
 <a class="action" data-brief href="./agents.md"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1"/></svg>Copy setup brief</a>
 </div></header>
-<div class="wrap shell">
+<div class="shell">
+<div class="wrap">
 <div role="status" class="copy-status"></div>
 <textarea id="agent-instructions" class="brief-field" hidden readonly aria-label="Setup brief"># Try Vestigium locally
 
@@ -91,10 +98,49 @@ go run ./cmd/vestigium stale -file ./memory.json -at 2026-12-13T12:30:00Z
 Vestigium records digests and dependencies. Claims are not signed in this milestone, so verify evidence separately before relying on a conclusion.
 </textarea>
 <noscript><p>Read the walkthrough below or <a href="./agents.md">open the setup brief</a>. The interactive checks need JavaScript.</p></noscript>
+</div>
 <main id="main" tabindex="-1">
 <section class="view" id="trace" aria-label="Trace">
+  <section class="cid-hero" aria-labelledby="cid-vestigium-title">
+    <div class="cid-hero-in">
+      <div>
+        <div class="cid-eyebrow">
+          <span class="cid-pill">09 · ves·ti·gi·um (trace)</span>
+          <span>Companion · The cold trail</span>
+        </div>
+        <h1 id="cid-vestigium-title" class="cid-title" tabindex="-1">Vestigium</h1>
+        <p class="cid-headline">One test result expired at midnight. What still stands?</p>
+        <div class="cid-lead">
+          <p>The release recommendation relied on a safety review. The safety review relied on that test. Both need another look.</p>
+          <p>The independent build comparison took a different path. Leave it alone.</p>
+          <p>Vestigium follows the evidence through your claims and puts the rechecks in order, starting at the source.</p>
+        </div>
+        <p class="cid-turn">The untouched branch is the payoff: know exactly which conclusions you do not need to repeat.</p>
+        <div class="cid-hero-links">
+          <a class="cid-btn cid-btn-strong" href="#trace-survey">Trace a claim ↓</a>
+          <a class="cid-btn" href="#inspector">Inspect trace →</a>
+          <a class="cid-btn" href="https://speculum.fyi/">Compare builds in Speculum ↗</a>
+          <a class="cid-btn" href="https://nectere.fyi/">Recheck in Nectere ↗</a>
+        </div>
+        <div class="cid-device-row">
+          <span class="cid-device-mark" data-cid-device="vestigium"></span>
+          <div class="cid-device-meta"><strong>Survey trail</strong> · Stale-evidence annotation</div>
+        </div>
+      </div>
+      <div class="cid-stage-card">
+        <div class="cid-stage-head">
+          <h2>Invalidate a source</h2>
+          <span class="cid-mono">09 · Contour survey</span>
+        </div>
+        <p class="cid-stage-help">Expire the summit evidence. Rings show which claims need a recheck. The side trail stays put.</p>
+        <div data-cid-mount="vestigium"></div>
+        <noscript><div class="cid-noscript"><strong>Vestigium — The cold trail:</strong> Invalidate a source. Expire the summit evidence. Rings show which claims need a recheck. The side trail stays put. The untouched branch is the payoff: know exactly which conclusions you do not need to repeat.</div></noscript>
+      </div>
+    </div>
+  </section>
+  <div class="wrap cid-trail-wrap" id="trace-survey">
   <div class="eyebrow lead">Go library &amp; CLI &nbsp; / &nbsp; vestigium/v1</div>
-  <h1 tabindex="-1">Know which conclusions went stale.</h1>
+  <h2 class="cid-section-title">Know which conclusions went stale.</h2>
   <p class="deck">Vestigium keeps a graph of claims, their evidence digests and what each one depends on. When evidence changes or expires, it marks the dependents stale and queues the rechecks upstream first.</p>
   <div class="panel">
     <div class="bar between">
@@ -187,9 +233,10 @@ Vestigium records digests and dependencies. Claims are not signed in this milest
   </div>
   <div class="foot between"><a href="https://github.com/WillBeebe/vestigium" target="_blank" rel="noopener">View the Go source ↗</a><a href="#guide">Run it locally →</a></div>
   <div class="features"><div><h3>Stale travels downstream</h3><p>Revise or expire one claim and every dependent goes stale, however many hops away. Unrelated claims stay fresh.</p></div><div><h3>Upstream first</h3><p>The revalidation queue sorts by depth, then expiry, then ID. A stale dependency is always rechecked before what depends on it.</p></div><div><h3>Time is an argument</h3><p>Every query takes an explicit timestamp. Expiry checks give the same answer in every run and every test.</p></div></div>
+  </div>
 </section>
 
-<section class="view" id="inspector" aria-label="Inspector">
+<section class="view wrap" id="inspector" aria-label="Inspector">
   <h1 tabindex="-1">Inspect the trace.</h1>
   <p class="deck">See which claims went stale and why one did not. Change a byte in the queue to see the digest move.</p>
   <div class="panel">
@@ -251,7 +298,7 @@ Vestigium records digests and dependencies. Claims are not signed in this milest
   <div class="notes"><details><summary>How does Nectere run the rechecks?</summary><p><code>dag-ctl recheck</code> reads the graph you already use. A bindings file chooses which pipelines can run and which node supplies each claim’s evidence. <code>--plan</code> previews the queue and <code>--watch</code> checks for revisions and expiry.</p><p>Nectere writes <code>vestigium.json</code> locally on settlement and tracks evidence for 24 hours by default.</p><div class="commands"><pre><code>dag-ctl recheck --graph memory.json --bindings bindings.json --plan</code></pre><button class="small interactive" type="button" data-copy>Copy</button></div><a href="https://github.com/WillBeebe/nectere/blob/main/docs/VESTIGIUM.md" target="_blank" rel="noopener">Selective rechecks in Nectere ↗</a></details><details><summary>What does a claim not prove?</summary><p>Claims are not signed yet. <code>author</code> is a label and <code>evidence_sha256</code> is a content digest. Anyone with write access to the file can rewrite claims and snapshots consistently.</p></details><details><summary>How do I change a graph safely?</summary><p>Use <code>vestigium.Update</code> for read-modify-write. It opens the latest graph under a writer lock and commits only when the callback succeeds and validation passes. Keep the callback short and do external work before entering it.</p></details><details><summary>What are the limits?</summary><p>The whole graph is loaded into memory and rewritten on save. It fits hundreds to low thousands of claims. Staleness is binary, and claims cannot be deleted yet.</p></details></div>
 </section>
 
-<section class="view" id="guide" aria-label="Guide">
+<section class="view wrap" id="guide" aria-label="Guide">
   <div class="opening">
     <div>
       <div class="eyebrow">Vestigium &nbsp; / &nbsp; Quick start</div>
@@ -290,16 +337,18 @@ go run ./cmd/vestigium stale -file ./memory.json -at 2026-12-13T12:30:00Z</code>
   -at 2026-12-13T12:00:00Z</code></pre><button class="small interactive" type="button" data-copy>Copy</button></div></details><details><summary>What do the exit codes mean?</summary><p>0 is success. 1 is a validation, domain or file error, such as a cycle, a missing reference or a duplicate claim. 2 is a usage error.</p></details></div>
 </section>
 </main>
-<footer class="between"><nav class="network" aria-label="Resources">
-  <a href="https://catena.fyi/">Catena</a>
+<footer class="wrap between"><nav class="network" aria-label="Resources">
+  <a href="https://catena.fyi/">Catena 1.0</a>
   <a href="https://comlink.fyi/">Comlink</a>
   <a href="https://nexum.fyi/">Nexum</a>
   <a href="https://fari.fyi/">Fari</a>
   <a href="https://nectere.fyi/">Nectere</a>
+  <a href="https://speculum.fyi/">Speculum</a>
   <a href="https://cogitamus.fyi/" target="_blank" rel="noopener">Cogitamus research ↗</a>
   <a href="https://github.com/WillBeebe/vestigium" target="_blank" rel="noopener">GitHub ↗</a>
   <a href="./agents.md">agents.md</a>
-</nav><span>Tier 0 · vestigium/v1</span></footer>
+</nav><span class="cid-footer-device"><span data-cid-device="vestigium"></span><span>Tier 0 · vestigium/v1 · 09 Vestigium</span></span></footer>
+</div>
 </div>
 </div>
 </body>
