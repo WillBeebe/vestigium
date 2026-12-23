@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -25,7 +24,18 @@ import (
 	"github.com/WillBeebe/nexum/v3/contract/trust"
 	"github.com/WillBeebe/nexum/v3/nex"
 	"github.com/WillBeebe/vestigium"
+	"github.com/WillBeebe/vestigium/internal/farisigned"
 )
+
+func evalSignedFailure(res farisigned.SignedOutcome, callErr error) error {
+	if callErr != nil {
+		return &contract.Failure{Code: contract.CodeMalformed, Field: "policy", Detail: callErr.Error()}
+	}
+	if !res.Ok {
+		return &contract.Failure{Code: res.Code, Field: res.Field, Detail: res.Detail}
+	}
+	return nil
+}
 
 const (
 	tipRecordSchema = "vestigium/signed-tip/v1"
@@ -115,8 +125,8 @@ type FileTipStore struct {
 
 // NewFileTipStore opens or creates a directory dedicated to signed claim tips.
 func NewFileTipStore(dir string) (*FileTipStore, error) {
-	if strings.TrimSpace(dir) == "" {
-		return nil, &contract.Failure{Code: contract.CodeUntrusted, Field: "tip_dir", Detail: "tip store directory is required"}
+	if res, err := farisigned.TryEvaluateTipDir(dir); err != nil || !res.Ok {
+		return nil, evalSignedFailure(res, err)
 	}
 	clean := filepath.Clean(dir)
 	if err := os.MkdirAll(clean, 0o700); err != nil {
@@ -133,8 +143,8 @@ func sha256Hex(b []byte) string {
 // CanonicalClaimState returns the exact canonical JSON bytes for a complete
 // Vestigium Claim post-state (never a partial ClaimRevision patch).
 func CanonicalClaimState(c vestigium.Claim) ([]byte, error) {
-	if strings.TrimSpace(c.ID) == "" || c.Revision == 0 {
-		return nil, &contract.Failure{Code: contract.CodeMalformed, Field: "claim", Detail: "claim ID and nonzero revision required"}
+	if res, err := farisigned.TryValidateCanonicalClaimMeta(c.ID, c.Revision); err != nil || !res.Ok {
+		return nil, evalSignedFailure(res, err)
 	}
 	// Normalize timestamps to UTC for deterministic cross-host canonical bytes.
 	c.Expiry = c.Expiry.UTC()
@@ -185,15 +195,14 @@ func (s *FileTipStore) readTipLocked(graph, claim string) (TipRecord, bool, erro
 	if err != nil {
 		return TipRecord{}, false, err
 	}
-	if len(b) > maxTipFileBytes {
-		return TipRecord{}, false, &contract.Failure{Code: contract.CodeLimit, Field: "tip", Detail: "tip file exceeds limit"}
-	}
 	var rec TipRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return TipRecord{}, false, &contract.Failure{Code: contract.CodeMalformed, Field: "tip", Detail: "corrupt tip file"}
+	if len(b) <= maxTipFileBytes {
+		if err := json.Unmarshal(b, &rec); err != nil {
+			return TipRecord{}, false, &contract.Failure{Code: contract.CodeMalformed, Field: "tip", Detail: "corrupt tip file"}
+		}
 	}
-	if rec.Schema != tipRecordSchema || rec.Graph != graph || rec.Claim != claim || rec.Revision == 0 || rec.PacketID == "" {
-		return TipRecord{}, false, &contract.Failure{Code: contract.CodeFork, Field: "tip", Detail: "tip metadata mismatch"}
+	if res, err := farisigned.TryValidateTipRecord(rec.Schema, rec.Graph, rec.Claim, graph, claim, rec.Revision, rec.PacketID, int64(len(b)), maxTipFileBytes); err != nil || !res.Ok {
+		return TipRecord{}, false, evalSignedFailure(res, err)
 	}
 	return rec, true, nil
 }
@@ -274,14 +283,14 @@ func (s *FileTipStore) RevokedClaims(graphID string) (map[string]string, error) 
 		if err := json.Unmarshal(b, &rec); err != nil {
 			return nil, &contract.Failure{Code: contract.CodeMalformed, Field: "tip", Detail: "corrupt tip file"}
 		}
-		if rec.Schema != tipRecordSchema || rec.Graph != graphID || !rec.Revoked {
+		rt, err := farisigned.TryEvaluateRevokedTip(rec.Schema, rec.Graph, graphID, rec.Revoked, rec.RevokeReason, rec.PacketID)
+		if err != nil {
+			return nil, &contract.Failure{Code: contract.CodeMalformed, Field: "tip", Detail: err.Error()}
+		}
+		if !rt.F0 {
 			continue
 		}
-		reason := rec.RevokeReason
-		if reason == "" {
-			reason = "revoked:" + rec.PacketID
-		}
-		out[rec.Claim] = reason
+		out[rec.Claim] = rt.F1
 	}
 	return out, nil
 }
@@ -289,8 +298,8 @@ func (s *FileTipStore) RevokedClaims(graphID string) (map[string]string, error) 
 // Create signs revision 1 (op:"create") of claim over its complete canonical
 // post-state and commits the new tip atomically.
 func (s *FileTipStore) Create(ctx context.Context, graph string, claim vestigium.Claim, opts SignOptions) (Envelope, error) {
-	if claim.Revision != 1 {
-		return Envelope{}, &contract.Failure{Code: contract.CodeWrongContext, Field: "revision", Detail: "create requires revision 1"}
+	if res, err := farisigned.TryEvaluateCreate(claim.Revision, false); err != nil || !res.Ok {
+		return Envelope{}, evalSignedFailure(res, err)
 	}
 	stateBytes, err := CanonicalClaimState(claim)
 	if err != nil {
@@ -303,14 +312,9 @@ func (s *FileTipStore) Create(ctx context.Context, graph string, claim vestigium
 // a signed genesis only after explicit human/operator review metadata is provided.
 // Automatic trust on import is refused.
 func (s *FileTipStore) ImportLegacyGenesis(ctx context.Context, graph string, claim vestigium.Claim, review LegacyReview, opts SignOptions) (Envelope, error) {
-	if strings.TrimSpace(review.ReviewedBy) == "" || strings.TrimSpace(review.Reason) == "" {
-		return Envelope{}, &contract.Failure{Code: contract.CodeUntrusted, Field: "legacy_review", Detail: "explicit reviewed_by and reason required for legacy unsigned snapshot"}
-	}
-	if _, err := time.Parse(time.RFC3339Nano, review.ReviewedAt); err != nil {
-		return Envelope{}, &contract.Failure{Code: contract.CodeMalformed, Field: "reviewed_at_utc", Detail: "valid RFC3339Nano reviewed_at_utc required"}
-	}
-	if claim.Revision == 0 {
-		return Envelope{}, &contract.Failure{Code: contract.CodeMalformed, Field: "revision", Detail: "legacy claim revision must be >= 1"}
+	_, tsErr := time.Parse(time.RFC3339Nano, review.ReviewedAt)
+	if res, err := farisigned.TryEvaluateImportLegacy(review.ReviewedBy, review.Reason, tsErr == nil, claim.Revision); err != nil || !res.Ok {
+		return Envelope{}, evalSignedFailure(res, err)
 	}
 	genesisClaim := claim
 	genesisClaim.Revision = 1
@@ -338,16 +342,11 @@ func (s *FileTipStore) Replace(ctx context.Context, graph string, claim vestigiu
 		if err != nil {
 			return err
 		}
-		if !exists {
-			return &contract.Failure{Code: contract.CodeWrongContext, Field: "tip", Detail: "cannot replace uninitialized claim tip"}
+		rres, rerr := farisigned.TryEvaluateReplace(exists, cur.Revoked, cur.Revision, claim.Revision)
+		if err := evalSignedFailure(rres, rerr); err != nil {
+			return err
 		}
-		if cur.Revoked {
-			return &contract.Failure{Code: contract.CodeRevoked, Field: "claim", Detail: "claim is permanently tombstoned"}
-		}
-		wantRev := cur.Revision + 1
-		if claim.Revision != wantRev {
-			return &contract.Failure{Code: contract.CodeConflict, Field: "revision", Detail: fmt.Sprintf("expected revision %d, got %d", wantRev, claim.Revision)}
-		}
+		wantRev := rres.WantRevision
 		env, err := signEnvelope(ctx, graph, claim.ID, wantRev, "replace", cur.PacketID, stateBytes, opts)
 		if err != nil {
 			return err
@@ -376,13 +375,11 @@ func (s *FileTipStore) Revoke(ctx context.Context, graph, claimID string, opts S
 		if err != nil {
 			return err
 		}
-		if !exists {
-			return &contract.Failure{Code: contract.CodeWrongContext, Field: "tip", Detail: "cannot revoke uninitialized claim tip"}
+		rres, rerr := farisigned.TryEvaluateRevoke(exists, cur.Revoked, cur.Revision)
+		if err := evalSignedFailure(rres, rerr); err != nil {
+			return err
 		}
-		if cur.Revoked {
-			return &contract.Failure{Code: contract.CodeRevoked, Field: "claim", Detail: "claim is already tombstoned"}
-		}
-		wantRev := cur.Revision + 1
+		wantRev := rres.WantRevision
 		env, err := signEnvelope(ctx, graph, claimID, wantRev, "revoke", cur.PacketID, nil, opts)
 		if err != nil {
 			return err
@@ -409,8 +406,8 @@ func (s *FileTipStore) signAndCommit(ctx context.Context, graph, claimID string,
 	err := s.withLock(graph, claimID, func() error {
 		if _, exists, err := s.readTipLocked(graph, claimID); err != nil {
 			return err
-		} else if exists {
-			return &contract.Failure{Code: contract.CodeConflict, Field: "tip", Detail: "claim tip already exists"}
+		} else if cres, cerr := farisigned.TryEvaluateCreate(rev, exists); cerr != nil || !cres.Ok {
+			return evalSignedFailure(cres, cerr)
 		}
 		env, err := signEnvelope(ctx, graph, claimID, rev, op, prev, stateBytes, opts)
 		if err != nil {
@@ -439,21 +436,31 @@ func (s *FileTipStore) signAndCommit(ctx context.Context, graph, claimID string,
 
 func signEnvelope(ctx context.Context, graph, claimID string, rev uint64, op, previous string, stateBytes []byte, opts SignOptions) (Envelope, error) {
 	var zero Envelope
-	if opts.View == nil || opts.Now.IsZero() {
-		return zero, &contract.Failure{Code: contract.CodeUntrusted, Field: "view", Detail: "trust snapshot and non-zero now required"}
+	var viewDomain string
+	if opts.View != nil {
+		viewDomain = opts.View.Domain()
 	}
-	if strings.TrimSpace(opts.Principal) == "" || strings.TrimSpace(opts.Audience) == "" {
-		return zero, &contract.Failure{Code: contract.CodeMalformed, Field: "context", Detail: "principal and audience required"}
+	sres, serr := farisigned.TryEvaluateSignOptions(
+		opts.View != nil,
+		opts.Now.IsZero(),
+		opts.Principal,
+		opts.Audience,
+		opts.Domain,
+		viewDomain,
+		opts.Expires.IsZero(),
+		int64(opts.Lifetime),
+		opts.TimePolicy != nil,
+		int64(len(opts.TimeAuthorities)),
+		op,
+		int64(len(stateBytes)),
+		maxStateBytes,
+	)
+	if err := evalSignedFailure(sres, serr); err != nil {
+		return zero, err
 	}
-	domain := opts.Domain
-	if domain == "" {
-		domain = opts.View.Domain()
-	}
+	domain := sres.Domain
 	expires := opts.Expires
 	if expires.IsZero() {
-		if opts.Lifetime <= 0 {
-			return zero, &contract.Failure{Code: contract.CodeExpired, Field: "expires", Detail: "positive lifetime or expires required"}
-		}
 		expires = opts.Now.UTC().Add(opts.Lifetime)
 	}
 	signer := opts.Signer
@@ -467,9 +474,6 @@ func signEnvelope(ctx context.Context, graph, claimID string, rev uint64, op, pr
 
 	var stateRef *contract.Ref
 	if op != "revoke" {
-		if len(stateBytes) == 0 || len(stateBytes) > maxStateBytes {
-			return zero, &contract.Failure{Code: contract.CodeMalformed, Field: "state", Detail: "invalid complete state bytes"}
-		}
 		r := contract.Ref{
 			SHA256:    sha256Hex(stateBytes),
 			Size:      strconv.Itoa(len(stateBytes)),
@@ -511,8 +515,7 @@ func signEnvelope(ctx context.Context, graph, claimID string, rev uint64, op, pr
 	codec := attest.NewCodec()
 	var pkt attest.SignedReport
 	var proofBytes []byte
-	switch {
-	case opts.TimePolicy != nil && len(opts.TimeAuthorities) > 0:
+	if opts.TimePolicy != nil && len(opts.TimeAuthorities) > 0 {
 		var tp attest.TimeProof
 		pkt, tp, err = attest.SignBracketed(ctx, codec, signer, opts.View, body, *opts.TimePolicy, opts.TimeAuthorities, opts.Now.UTC())
 		if err != nil {
@@ -522,9 +525,7 @@ func signEnvelope(ctx context.Context, graph, claimID string, rev uint64, op, pr
 		if err != nil {
 			return zero, err
 		}
-	case opts.TimePolicy != nil || len(opts.TimeAuthorities) > 0:
-		return zero, &contract.Failure{Code: contract.CodeBadTime, Field: "time_policy", Detail: "TimePolicy and TimeAuthorities must be supplied together"}
-	default:
+	} else {
 		pkt, err = codec.Sign(ctx, signer, opts.View, body, opts.Now.UTC())
 		if err != nil {
 			return zero, err
@@ -563,13 +564,18 @@ func (s *FileTipStore) VerifyAndCommit(ctx context.Context, graph, claimID strin
 			return TipRecord{}, err
 		}
 	}
-	if opts.View == nil || opts.Now.IsZero() || opts.MaxAge <= 0 {
-		return TipRecord{}, &contract.Failure{Code: contract.CodeUntrusted, Field: "verify_opts", Detail: "view, non-zero now, and positive max_age required"}
+	var viewDomain string
+	if opts.View != nil {
+		viewDomain = opts.View.Domain()
 	}
-	domain := opts.Domain
-	if domain == "" {
-		domain = opts.View.Domain()
+	preTop, preTopErr := farisigned.TryEvaluateVerifyPrecheck(
+		opts.View != nil, opts.Now.IsZero(), int64(opts.MaxAge),
+		opts.Domain, viewDomain, false, false, 0, "", false, "",
+	)
+	if err := evalSignedFailure(preTop, preTopErr); err != nil {
+		return TipRecord{}, err
 	}
+	domain := preTop.Domain
 
 	var result TipRecord
 	err := s.withLock(graph, claimID, func() error {
@@ -588,44 +594,48 @@ func (s *FileTipStore) VerifyAndCommit(ctx context.Context, graph, claimID strin
 			return &contract.Failure{Code: contract.CodeBadPacket, Field: "packet_id", Detail: "invalid packet hash"}
 		}
 
-		// Check if identical packet already committed in history (idempotent retry).
+		historyHit := false
+		var hitPrev string
 		if exists {
 			for _, h := range cur.History {
 				if h.PacketID == candPID && bytes.Equal(h.Packet, packetBytes) && bytes.Equal(h.Change, changeBytes) && bytes.Equal(h.State, stateBytes) {
-					// Still re-verify signature/context under current view so expired/revoked
-					// retries do not silently pass under invalid trust.
-					want := attest.Expect{
-						Domain: domain, Principal: opts.Principal, Role: "claim_author",
-						Scope: graph, Audience: opts.Audience, Kind: attest.ClaimSchema, Subject: claimID,
-						Previous: h.Previous, MaxBytes: 65536, MaxAge: opts.MaxAge,
-					}
-					if _, err := attest.NewCodec().Verify(packetBytes, bytes.NewReader(changeBytes), nil, opts.View, want, opts.Now); err != nil {
-						return err
-					}
-					result = cur
-					return nil
+					historyHit = true
+					hitPrev = h.Previous
+					break
 				}
 			}
-			if cur.Revoked {
-				return &contract.Failure{Code: contract.CodeRevoked, Field: "claim", Detail: "claim is permanently tombstoned"}
+		}
+
+		var ccProbe attest.ClaimChange
+		if !historyHit && (!exists || !cur.Revoked) {
+			if err := json.Unmarshal(changeBytes, &ccProbe); err != nil {
+				return &contract.Failure{Code: contract.CodeMalformed, Field: "claim_change", Detail: "invalid claim-change JSON"}
 			}
 		}
-
-		wantRev := uint64(1)
-		wantPrev := ""
-		if exists {
-			wantRev = cur.Revision + 1
-			wantPrev = cur.PacketID
+		pre, preErr := farisigned.TryEvaluateVerifyPrecheck(
+			true, false, int64(opts.MaxAge),
+			opts.Domain, viewDomain, exists, cur.Revoked, cur.Revision, cur.PacketID, historyHit, ccProbe.Revision,
+		)
+		if err := evalSignedFailure(pre, preErr); err != nil {
+			return err
+		}
+		if pre.IdempotentHit {
+			// Still re-verify signature/context under current view so expired/revoked
+			// retries do not silently pass under invalid trust.
+			want := attest.Expect{
+				Domain: domain, Principal: opts.Principal, Role: "claim_author",
+				Scope: graph, Audience: opts.Audience, Kind: attest.ClaimSchema, Subject: claimID,
+				Previous: hitPrev, MaxBytes: 65536, MaxAge: opts.MaxAge,
+			}
+			if _, err := attest.NewCodec().Verify(packetBytes, bytes.NewReader(changeBytes), nil, opts.View, want, opts.Now); err != nil {
+				return err
+			}
+			result = cur
+			return nil
 		}
 
-		// Peek revision to distinguish conflicting same-revision write from bad predecessor.
-		var ccProbe attest.ClaimChange
-		if err := json.Unmarshal(changeBytes, &ccProbe); err != nil {
-			return &contract.Failure{Code: contract.CodeMalformed, Field: "claim_change", Detail: "invalid claim-change JSON"}
-		}
-		if exists && ccProbe.Revision == strconv.FormatUint(cur.Revision, 10) {
-			return &contract.Failure{Code: contract.CodeConflict, Field: "revision", Detail: "conflicting packet for already-committed revision"}
-		}
+		wantRev := pre.WantRevision
+		wantPrev := pre.WantPrevious
 
 		want := attest.Expect{
 			Domain:    domain,
@@ -656,8 +666,10 @@ func (s *FileTipStore) VerifyAndCommit(ctx context.Context, graph, claimID strin
 		var stateHash string
 		if cc.Op != "revoke" {
 			var decoded vestigium.Claim
-			if err := json.Unmarshal(stateBytes, &decoded); err != nil || decoded.ID != claimID || decoded.Revision != wantRev {
-				return &contract.Failure{Code: contract.CodeWrongContext, Field: "state", Detail: "claim state does not match graph/claim/revision"}
+			decErr := json.Unmarshal(stateBytes, &decoded)
+			postRes, postErr := farisigned.TryEvaluateVerifyPostcheck(cc.Op, decErr == nil, decoded.ID, decoded.Revision, claimID, wantRev)
+			if err := evalSignedFailure(postRes, postErr); err != nil {
+				return err
 			}
 			stateHash = sha256Hex(stateBytes)
 		}
@@ -703,24 +715,20 @@ func (s *FileTipStore) VerifyGraphClaim(graphID string, c vestigium.Claim) (TipR
 	if err != nil {
 		return TipRecord{}, err
 	}
-	if !exists {
-		return TipRecord{}, &contract.Failure{Code: contract.CodeUntrusted, Field: "tip", Detail: "claim has no signed tip"}
+	var actualSHA string
+	if exists && !tip.Revoked && c.Revision == tip.Revision {
+		stateBytes, err := CanonicalClaimState(c)
+		if err != nil {
+			return tip, err
+		}
+		actualSHA = sha256Hex(stateBytes)
 	}
-	if tip.Revoked {
-		return tip, &contract.Failure{Code: contract.CodeRevoked, Field: "claim", Detail: "claim is tombstoned in signed tip store"}
-	}
-	if c.Revision < tip.Revision {
-		return tip, &contract.Failure{Code: contract.CodeRollback, Field: "revision", Detail: "mutable graph revision lags signed tip"}
-	}
-	if c.Revision != tip.Revision {
-		return tip, &contract.Failure{Code: contract.CodeConflict, Field: "revision", Detail: "mutable graph revision diverges from signed tip"}
-	}
-	stateBytes, err := CanonicalClaimState(c)
-	if err != nil {
+	gres, gerr := farisigned.TryEvaluateVerifyGraphClaim(exists, tip.Revoked, tip.Revision, tip.StateSHA256, c.Revision, actualSHA)
+	if err := evalSignedFailure(gres, gerr); err != nil {
+		if !exists {
+			return TipRecord{}, err
+		}
 		return tip, err
-	}
-	if sha256Hex(stateBytes) != tip.StateSHA256 {
-		return tip, &contract.Failure{Code: contract.CodeDigestMismatch, Field: "state", Detail: "mutable graph claim bytes diverge from signed tip"}
 	}
 	return tip, nil
 }

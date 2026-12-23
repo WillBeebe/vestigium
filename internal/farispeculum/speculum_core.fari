@@ -1,0 +1,1000 @@
+fari 5
+
+export application farispeculum
+
+profile
+    name "vestigium_speculum_core"
+    max_loop_steps 2097152
+    max_alloc_bytes 67108864
+    max_call_depth 32
+    allow_float64 true
+    float_nan canonical
+    float_inf reject
+    float_rounding half_even
+end
+
+export record DepInputItem
+    name: Utf8<0, 512>
+    claim_id: Utf8<0, 512>
+    sha256: Utf8<0, 512>
+    author: Utf8<0, 512>
+end
+
+export record SignerInputItem
+    builder_id: Utf8<0, 512>
+    role: Utf8<0, 128>
+    signer_id: Utf8<0, 512>
+    ed25519_sha256: Utf8<0, 512>
+    operator_id: Utf8<0, 512>
+    host_id: Utf8<0, 512>
+    revoked: Bool
+end
+
+export record EnvClaimKV
+    key: Utf8<0, 256>
+    val: Utf8<0, 512>
+end
+
+export record ExistingSummary
+    id: Utf8<0, 256>
+    revision: UInt64
+    evidence_sha256: Utf8<0, 128>
+    author: Utf8<0, 512>
+    dependencies: Seq<Utf8<0, 256>, 0, 128>
+    snaps_match: Bool
+    expiry_sec: Int64
+    expiry_nsec: Int64
+    expiry_zero: Bool
+    stale: Bool
+    verdict: Utf8<0, 64>
+    verification_method: Utf8<0, 128>
+    capsule_sha256: Utf8<0, 128>
+    component_kind: Utf8<0, 64>
+    signer_id: Utf8<0, 256>
+    signer_ed25519_sha256: Utf8<0, 128>
+    source_revision: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+    revoked: Bool
+end
+
+export record ReceiptInput
+    schema: Utf8<0, 128>
+    claim_prefix: Utf8<0, 512>
+    target_claim_id: Utf8<0, 512>
+    artifact_name: Utf8<0, 512>
+    artifact_sha256: Utf8<0, 512>
+    capsule_sha256: Utf8<0, 512>
+    source_revision: Utf8<0, 512>
+    source_sha256: Utf8<0, 512>
+    recipe_digest: Utf8<0, 512>
+    toolchain_digest: Utf8<0, 512>
+    environment_digest: Utf8<0, 512>
+    env_claims: Seq<EnvClaimKV, 0, 128>
+    dependencies: Seq<DepInputItem, 0, 128>
+    model_digest: Utf8<0, 512>
+    model_name: Utf8<0, 512>
+    test_suite_digest: Utf8<0, 512>
+    test_suite_name: Utf8<0, 512>
+    verdict: Utf8<0, 256>
+    verification_method: Utf8<0, 256>
+    method_policy_sha256: Utf8<0, 256>
+    author: Utf8<0, 512>
+    signers: Seq<SignerInputItem, 0, 64>
+    extra_dependencies: Seq<Utf8<0, 256>, 0, 128>
+    has_confidence: Bool
+    confidence: Float64
+    expiry_sec: Int64
+    expiry_nsec: Int64
+    expiry_zero: Bool
+    expires_at_utc: Utf8<0, 128>
+    opt_claim_prefix: Utf8<0, 512>
+    opt_target_claim_id: Utf8<0, 512>
+    opt_extra_dependencies: Seq<Utf8<0, 256>, 0, 128>
+    opt_has_confidence: Bool
+    opt_confidence: Float64
+    opt_expiry_sec: Int64
+    opt_expiry_nsec: Int64
+    opt_expiry_zero: Bool
+end
+
+export record PlannedClaimOp
+    kind: Utf8<0, 32>
+    id: Utf8<0, 256>
+    id_needs_hash: Bool
+    id_prefix: Utf8<0, 256>
+    id_suffix: Utf8<0, 256>
+    statement: Utf8<0, 1024>
+    stmt_prefix: Utf8<0, 512>
+    digest_kind: Utf8<0, 64>
+    evidence_sha256: Utf8<0, 128>
+    digest_preimage: Utf8<0, 2048>
+    author: Utf8<0, 512>
+    dependencies: Seq<Utf8<0, 256>, 0, 128>
+    confidence: Float64
+    capsule_sha256: Utf8<0, 128>
+    verdict: Utf8<0, 64>
+    verification_method: Utf8<0, 128>
+    component_kind: Utf8<0, 64>
+    signer_id: Utf8<0, 256>
+    signer_ed25519_sha256: Utf8<0, 128>
+    source_revision: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+    revoked: Bool
+    is_target: Bool
+end
+
+export record IngestPlanOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    target_claim_id: Utf8<0, 256>
+    prefix: Utf8<0, 256>
+    verdict: Utf8<0, 64>
+    verification_method: Utf8<0, 128>
+    capsule_sha256: Utf8<0, 128>
+    confidence: Float64
+    expiry_sec: Int64
+    expiry_nsec: Int64
+    expiry_from_now_24h: Bool
+    needs_parse_expires_utc: Bool
+    expires_at_utc: Utf8<0, 128>
+    env_claims_preimage: Utf8<0, 4096>
+    tc_raw_sha: Utf8<0, 512>
+    env_raw_sha: Utf8<0, 512>
+    ops: Seq<PlannedClaimOp, 0, 256>
+end
+
+export record UpsertDecisionOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    changed: Bool
+    evidence_sha256: Utf8<0, 128>
+    author: Utf8<0, 512>
+    verdict: Utf8<0, 64>
+    verification_method: Utf8<0, 128>
+    capsule_sha256: Utf8<0, 128>
+    component_kind: Utf8<0, 64>
+    signer_id: Utf8<0, 256>
+    signer_ed25519_sha256: Utf8<0, 128>
+    source_revision: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+end
+
+record FChk
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    val: Utf8<0, 1024>
+end
+
+pure fn ok_c(v: Utf8<0, 1024>) -> FChk
+    FChk { ok: true, reason: "", message: "", val: v }
+end
+
+pure fn err_c(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> FChk
+    FChk { ok: false, reason: r, message: m, val: "" }
+end
+
+pure fn cat1024(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn cat4096(a: Utf8<0, 4096>, b: Utf8<0, 4096>) -> Utf8<0, 4096>
+    let r: Result<Utf8<0, 4096>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn slice1024(s: Utf8<0, 1024>, a: UInt64, b: UInt64) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = s.byte_slice(a, b)
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to256(s: Utf8<0, 1024>) -> Utf8<0, 256>
+    let r: Result<Utf8<0, 256>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to128(s: Utf8<0, 1024>) -> Utf8<0, 128>
+    let r: Result<Utf8<0, 128>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to64(s: Utf8<0, 1024>) -> Utf8<0, 64>
+    let r: Result<Utf8<0, 64>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to512(s: Utf8<0, 1024>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to2048_1024(s: Utf8<0, 1024>) -> Utf8<0, 2048>
+    let r: Result<Utf8<0, 2048>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to4096_512(s: Utf8<0, 512>) -> Utf8<0, 4096>
+    let r: Result<Utf8<0, 4096>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn app_op(xs: Seq<PlannedClaimOp, 0, 256>, op: PlannedClaimOp) -> Seq<PlannedClaimOp, 0, 256>
+    let r: Result<Seq<PlannedClaimOp, 0, 256>, Unit> = xs.append(op)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_u128(xs: Seq<Utf8<0, 256>, 0, 128>, s: Utf8<0, 256>) -> Seq<Utf8<0, 256>, 0, 128>
+    let r: Result<Seq<Utf8<0, 256>, 0, 128>, Unit> = xs.append(s)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn set_add_u256(s: Set<Utf8<0, 256>, 512>, k: Utf8<0, 256>) -> Set<Utf8<0, 256>, 512>
+    let r: Result<Set<Utf8<0, 256>, 512>, Unit> = s.add(k)
+    match r
+        Ok(v) -> v
+        Err(_) -> s
+    end
+end
+
+pure fn map_put_sum(m: Map<Utf8<0, 256>, ExistingSummary, 512>, k: Utf8<0, 256>, v: ExistingSummary) -> Map<Utf8<0, 256>, ExistingSummary, 512>
+    let r: Result<Map<Utf8<0, 256>, ExistingSummary, 512>, Unit> = m.put(k, v)
+    match r
+        Ok(v) -> v
+        Err(_) -> m
+    end
+end
+
+pure fn u64_str(n: UInt64) -> Utf8<0, 32>
+    if n == 0u64 then
+        "0"
+    else
+        repeat max_iters 24 with v: UInt64 = n, acc: Utf8<0, 32> = ""
+            if v == 0u64 then
+                break acc
+            end
+            let ch: Utf8<0, 4> = match v % 10u64
+                0u64 -> "0"
+                1u64 -> "1"
+                2u64 -> "2"
+                3u64 -> "3"
+                4u64 -> "4"
+                5u64 -> "5"
+                6u64 -> "6"
+                7u64 -> "7"
+                8u64 -> "8"
+                _ -> "9"
+            end
+            let r: Result<Utf8<0, 32>, Unit> = ch.concat(acc)
+            let nxt: Utf8<0, 32> = match r
+                Ok(s) -> s
+                Err(_) -> acc
+            end
+            continue(v / 10u64, nxt)
+        end
+    end
+end
+
+pure fn cmp_str256(a: Utf8<0, 256>, b: Utf8<0, 256>) -> Int8
+    let la: UInt64 = a.byte_len()
+    let lb: UInt64 = b.byte_len()
+    let lim: UInt64 = if la < lb then la else lb end
+    repeat max_iters 257 with i: UInt64 = 0u64
+        if i >= lim then
+            break (if la < lb then -1i8 else if la > lb then 1i8 else 0i8 end end)
+        end
+        let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+        let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+        if ba != bb then
+            break (if ba < bb then -1i8 else 1i8 end)
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn cmp_env_kv(a: EnvClaimKV, b: EnvClaimKV) -> Int8
+    cmp_str256(a.key, b.key)
+end
+
+pure fn is_alpha_num(b: UInt8) -> Bool
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8)
+end
+
+pure fn is_lhex(b: UInt8) -> Bool
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+end
+
+pure fn is_uhex(b: UInt8) -> Bool
+    b >= 65u8 && b <= 70u8
+end
+
+pure fn lower_byte(s: Utf8<0, 1024>, i: UInt64, b: UInt8) -> Utf8<0, 1024>
+    if b < 65u8 || b > 90u8 then
+        slice1024(s, i, i + 1u64)
+    else
+        match b
+            65u8 -> "a"
+            66u8 -> "b"
+            67u8 -> "c"
+            68u8 -> "d"
+            69u8 -> "e"
+            70u8 -> "f"
+            71u8 -> "g"
+            72u8 -> "h"
+            73u8 -> "i"
+            74u8 -> "j"
+            75u8 -> "k"
+            76u8 -> "l"
+            77u8 -> "m"
+            78u8 -> "n"
+            79u8 -> "o"
+            80u8 -> "p"
+            81u8 -> "q"
+            82u8 -> "r"
+            83u8 -> "s"
+            84u8 -> "t"
+            85u8 -> "u"
+            86u8 -> "v"
+            87u8 -> "w"
+            88u8 -> "x"
+            89u8 -> "y"
+            _ -> "z"
+        end
+    end
+end
+
+pure fn ascii_lower(s: Utf8<0, 1024>) -> Utf8<0, 1024>
+    let n: UInt64 = s.byte_len()
+    let res: (Bool, Utf8<0, 1024>) = repeat max_iters 1025 with i: UInt64 = 0u64, up: Bool = false, acc: Utf8<0, 1024> = ""
+        if i >= n then break (up, acc) end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        let is_up: Bool = b >= 65u8 && b <= 90u8
+        let next_up: Bool = up || is_up
+        let nxt: Utf8<0, 1024> = if !next_up then
+            acc
+        else
+            let base: Utf8<0, 1024> = if !up then slice1024(s, 0u64, i) else acc end
+            cat1024(base, lower_byte(s, i, b))
+        end
+        continue(i + 1u64, next_up, nxt)
+    end
+    if res.0 then res.1 else s end
+end
+
+pure fn norm_sha(field: Utf8<0, 64>, raw: Utf8<0, 512>, opt: Bool) -> FChk
+    let t: Utf8<0, 512> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if opt && n == 0u64 then
+        ok_c("")
+    else
+        if n != 64u64 then
+            err_c("invalid_input", cat1024(field, " must be 64 hex characters"))
+        else
+            let t1024: Utf8<0, 1024> = cat1024(t, "")
+            let res: (Bool, Bool, Utf8<0, 1024>) = repeat max_iters 65 with i: UInt64 = 0u64, up: Bool = false, acc: Utf8<0, 1024> = ""
+                if i >= 64u64 then break (true, up, acc) end
+                let b: UInt8 = t1024.byte_at(i).unwrap_or(0u8)
+                if !is_lhex(b) && !is_uhex(b) then break (false, false, "") end
+                let next_up: Bool = up || is_uhex(b)
+                let nxt: Utf8<0, 1024> = if !next_up then
+                    acc
+                else
+                    let base: Utf8<0, 1024> = if !up then slice1024(t1024, 0u64, i) else acc end
+                    cat1024(base, lower_byte(t1024, i, b))
+                end
+                continue(i + 1u64, next_up, nxt)
+            end
+            if !res.0 then
+                err_c("invalid_input", cat1024(field, " must be valid hexadecimal"))
+            else
+                ok_c(if res.1 then res.2 else t1024 end)
+            end
+        end
+    end
+end
+
+pure fn chk_safe(field: Utf8<0, 64>, raw: Utf8<0, 512>, max_len: UInt64) -> FChk
+    let t: Utf8<0, 512> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if n == 0u64 then
+        ok_c("")
+    else
+        if n > max_len then
+            err_c("invalid_input", cat1024(field, " exceeds max length"))
+        else
+            let ctrl: Bool = repeat max_iters 513 with i: UInt64 = 0u64
+                if i >= n then break false end
+                let b: UInt8 = t.byte_at(i).unwrap_or(0u8)
+                if b < 32u8 || b == 127u8 then break true end
+                continue(i + 1u64)
+            end
+            if ctrl then err_c("invalid_input", cat1024(field, " contains control character")) else ok_c(cat1024(t, "")) end
+        end
+    end
+end
+
+pure fn norm_dig_text(field: Utf8<0, 64>, raw: Utf8<0, 512>, max_len: UInt64) -> FChk
+    let t: Utf8<0, 512> = raw.trim()
+    if t.byte_len() == 0u64 then
+        ok_c("")
+    else
+        let s: FChk = norm_sha(field, t, false)
+        if s.ok then s else chk_safe(field, t, max_len) end
+    end
+end
+
+pure fn chk_cid(id: Utf8<0, 512>) -> FChk
+    let n: UInt64 = id.byte_len()
+    if n == 0u64 then
+        err_c("invalid_input", "claim id must not be empty")
+    else
+        if n > 128u64 then
+            err_c("invalid_input", "claim id exceeds 128 characters")
+        else
+            if !is_alpha_num(id.byte_at(0u64).unwrap_or(0u8)) then
+                err_c("invalid_input", "claim id must start with ASCII letter or digit")
+            else
+                repeat max_iters 129 with i: UInt64 = 1u64
+                    if i >= n then break ok_c(cat1024(id, "")) end
+                    let ch: UInt8 = id.byte_at(i).unwrap_or(0u8)
+                    if !is_alpha_num(ch) && ch != 46u8 && ch != 95u8 && ch != 45u8 && ch != 58u8 && ch != 47u8 then
+                        break err_c("invalid_input", "claim id contains invalid character")
+                    end
+                    continue(i + 1u64)
+                end
+            end
+        end
+    end
+end
+
+pure fn chk_ver(raw: Utf8<0, 256>) -> FChk
+    let t: Utf8<0, 256> = raw.trim()
+    if t.byte_len() == 0u64 then
+        ok_c("")
+    else
+        let ok: Bool = (str_eq(t, "reproduced") || str_eq(t, "signed_mismatch") || str_eq(t, "unverifiable") || str_eq(t, "unavailable") || str_eq(t, "inconclusive") || str_eq(t, "stale") || str_eq(t, "expired") || str_eq(t, "revoked"))
+        if !ok then err_c("invalid_input", cat1024("unknown speculum verdict ", t)) else ok_c(cat1024(t, "")) end
+    end
+end
+
+pure fn is_trim_punct(b: UInt8) -> Bool
+    b == 45u8 || b == 46u8 || b == 95u8 || b == 58u8
+end
+
+pure fn san_tok(raw: Utf8<0, 512>) -> Utf8<0, 512>
+    let t: Utf8<0, 512> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if n == 0u64 then
+        ""
+    else
+        let t1024: Utf8<0, 1024> = cat1024(t, "")
+        let built: Utf8<0, 1024> = repeat max_iters 513 with i: UInt64 = 0u64, acc: Utf8<0, 1024> = ""
+            if i >= n then break acc end
+            let ch: UInt8 = t1024.byte_at(i).unwrap_or(0u8)
+            let is_al: Bool = is_alpha_num(ch)
+            let is_pu: Bool = ch == 46u8 || ch == 95u8 || ch == 45u8 || ch == 58u8
+            if acc.byte_len() == 0u64 && !is_al then
+                continue(i + 1u64, "")
+            else
+                let seg: Utf8<0, 1024> = if is_al || is_pu then slice1024(t1024, i, i + 1u64) else "-" end
+                continue(i + 1u64, cat1024(acc, seg))
+            end
+        end
+        let bn: UInt64 = built.byte_len()
+        let s_i: UInt64 = repeat max_iters 513 with i: UInt64 = 0u64
+            if i >= bn then break i end
+            if !is_trim_punct(built.byte_at(i).unwrap_or(0u8)) then break i end
+            continue(i + 1u64)
+        end
+        let e_i: UInt64 = repeat max_iters 513 with j: UInt64 = bn
+            if j <= s_i then break s_i end
+            if !is_trim_punct(built.byte_at(j - 1u64).unwrap_or(0u8)) then break j end
+            continue(j - 1u64)
+        end
+        to512(slice1024(built, s_i, e_i))
+    end
+end
+
+pure fn first_ne3(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>) -> Utf8<0, 512>
+    let ta: Utf8<0, 512> = a.trim()
+    if ta.byte_len() > 0u64 then
+        ta
+    else
+        let tb: Utf8<0, 512> = b.trim()
+        if tb.byte_len() > 0u64 then tb else c.trim() end
+    end
+end
+
+pure fn has_revoked_id(sums: Seq<ExistingSummary, 0, 512>, signer_id: Utf8<0, 512>, signer_ed: Utf8<0, 512>, author: Utf8<0, 512>) -> Bool
+    let nsig_c: FChk = norm_dig_text("signer_id", signer_id, 256u64)
+    let ned_c: FChk = norm_sha("signer_ed25519_sha256", signer_ed, true)
+    let nsig: Utf8<0, 256> = to256(nsig_c.val)
+    let ned: Utf8<0, 128> = to128(ned_c.val)
+    fold sums init false max_steps 512 |hit, c|
+        if hit then
+            fold_break(true)
+        else
+            if !c.revoked then
+                fold_continue(false)
+            else
+                let m1: Bool = nsig.byte_len() > 0u64 && (str_eq(c.signer_id, nsig) || str_eq(c.author, nsig) || (str_eq(c.component_kind, "identity") && str_eq(c.evidence_sha256, nsig)))
+                let m2: Bool = ned.byte_len() > 0u64 && (str_eq(c.signer_ed25519_sha256, ned) || (str_eq(c.component_kind, "identity") && str_eq(c.evidence_sha256, ned)))
+                let m3: Bool = author.byte_len() > 0u64 && str_eq(c.author, author) && str_eq(c.component_kind, "identity")
+                if m1 || m2 || m3 then fold_break(true) else fold_continue(false) end
+            end
+        end
+    end
+end
+
+pure fn empty_op() -> PlannedClaimOp
+    PlannedClaimOp {
+        kind: "", id: "", id_needs_hash: false, id_prefix: "", id_suffix: "",
+        statement: "", stmt_prefix: "", digest_kind: "", evidence_sha256: "", digest_preimage: "",
+        author: "", dependencies: [; cap 128], confidence: 1.0, capsule_sha256: "", verdict: "",
+        verification_method: "", component_kind: "", signer_id: "", signer_ed25519_sha256: "",
+        source_revision: "", recipe_digest: "", revoked: false, is_target: false
+    }
+end
+
+pure fn prep_err(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> IngestPlanOutcome
+    IngestPlanOutcome {
+        ok: false, reason: r, message: m,
+        target_claim_id: "", prefix: "", verdict: "", verification_method: "", capsule_sha256: "",
+        confidence: 0.0, expiry_sec: 0i64, expiry_nsec: 0i64, expiry_from_now_24h: false,
+        needs_parse_expires_utc: false, expires_at_utc: "", env_claims_preimage: "",
+        tc_raw_sha: "", env_raw_sha: "", ops: [; cap 256]
+    }
+end
+
+pure fn child_id_spec(prefix: Utf8<0, 256>, suffix: Utf8<0, 256>) -> (Bool, Utf8<0, 256>, FChk)
+    let raw: Utf8<0, 1024> = cat1024(cat1024(prefix, "/"), suffix)
+    if raw.byte_len() <= 128u64 then
+        let c: FChk = chk_cid(to512(raw))
+        (false, to256(c.val), c)
+    else
+        (true, "", ok_c(""))
+    end
+end
+
+export pure fn prepare_ingest(inp: ReceiptInput, existing: Seq<ExistingSummary, 0, 512>, now_zero: Bool) -> IngestPlanOutcome
+    if now_zero then
+        prep_err("invalid_time", "invalid now timestamp")
+    else
+        let eff_prefix_opt: Utf8<0, 512> = if inp.opt_claim_prefix.byte_len() > 0u64 then inp.opt_claim_prefix else inp.claim_prefix end
+        let eff_target_opt: Utf8<0, 512> = if inp.opt_target_claim_id.byte_len() > 0u64 then inp.opt_target_claim_id else inp.target_claim_id end
+        let ver_c: FChk = chk_ver(inp.verdict)
+        if !ver_c.ok then
+            prep_err(ver_c.reason, ver_c.message)
+        else
+            if ver_c.val.byte_len() == 0u64 then
+                prep_err("invalid_input", "speculum verdict is required")
+            else
+                let met_c: FChk = chk_safe("verification_method", inp.verification_method, 64u64)
+                let cap_c: FChk = norm_sha("capsule_sha256", inp.capsule_sha256, true)
+                if !met_c.ok then
+                    prep_err(met_c.reason, met_c.message)
+                else
+                    if !cap_c.ok then
+                        prep_err(cap_c.reason, cap_c.message)
+                    else
+                        let use_opt_conf: Bool = inp.opt_has_confidence
+                        let has_conf: Bool = use_opt_conf || inp.has_confidence
+                        let conf_raw: Float64 = if use_opt_conf then inp.opt_confidence else inp.confidence end
+                        let conf_bad: Bool = has_conf && (is_nan(conf_raw) || is_inf(conf_raw) || conf_raw < 0.0 || conf_raw > 1.0)
+                        if conf_bad then
+                            prep_err("invalid_input", "confidence must be in [0, 1]")
+                        else
+                            let conf: Float64 = if has_conf then
+                                conf_raw
+                            else
+                                match to64(ver_c.val)
+                                    "reproduced" -> 0.95
+                                    "unavailable" -> 0.50
+                                    "inconclusive" -> 0.50
+                                    "stale" -> 0.50
+                                    _ -> 0.10
+                                end
+                            end
+                            let deriv_pre: Utf8<0, 512> = first_ne3(san_tok(inp.artifact_name), san_tok(inp.capsule_sha256), san_tok(inp.source_revision))
+                            let deriv_cap: Utf8<0, 512> = if deriv_pre.byte_len() > 32u64 then to512(slice1024(cat1024(deriv_pre, ""), 0u64, 32u64)) else deriv_pre end
+                            let auto_prefix: Utf8<0, 512> = if deriv_cap.byte_len() == 0u64 then "speculum" else to512(cat1024("speculum-", deriv_cap)) end
+                            let prefix: Utf8<0, 512> = if eff_prefix_opt.trim().byte_len() > 0u64 then eff_prefix_opt.trim() else auto_prefix end
+                            let pre_chk: FChk = chk_cid(prefix)
+                            if !pre_chk.ok then
+                                prep_err("invalid_input", cat1024("invalid claim prefix: ", pre_chk.message))
+                            else
+                                let prefix256: Utf8<0, 256> = to256(pre_chk.val)
+                                let sig0_au: Utf8<0, 512> = if inp.signers.len() > 0u64 then
+                                    let s0: SignerInputItem = inp.signers.get(0u64).unwrap_or(SignerInputItem { builder_id: "", role: "", signer_id: "", ed25519_sha256: "", operator_id: "", host_id: "", revoked: false })
+                                    first_ne3(s0.builder_id, s0.signer_id, "")
+                                else
+                                    ""
+                                end
+                                let def_au_raw: Utf8<0, 512> = first_ne3(inp.author, sig0_au, "speculum")
+                                let au_chk: FChk = chk_safe("author", def_au_raw, 256u64)
+                                if !au_chk.ok || au_chk.val.byte_len() == 0u64 then
+                                    prep_err("invalid_input", if !au_chk.ok then au_chk.message else "author must not be empty" end)
+                                else
+                                    let method_lo: Utf8<0, 128> = to128(ascii_lower(met_c.val))
+                                    let verdict64: Utf8<0, 64> = to64(ver_c.val)
+                                    let cap128: Utf8<0, 128> = to128(cap_c.val)
+                                    let def_au: Utf8<0, 512> = to512(au_chk.val)
+                                    let emap: Map<Utf8<0, 256>, ExistingSummary, 512> = fold existing init map_new<Utf8<0, 256>, ExistingSummary, 512>() max_steps 512 |m, s|
+                                        fold_continue(map_put_sum(m, s.id, s))
+                                    end
+                                    let tgt_trim: Utf8<0, 512> = eff_target_opt.trim()
+                                    let tgt_cid_chk: FChk = if tgt_trim.byte_len() > 0u64 then chk_cid(tgt_trim) else ok_c("") end
+                                    if tgt_trim.byte_len() > 0u64 && !tgt_cid_chk.ok then
+                                        prep_err(tgt_cid_chk.reason, tgt_cid_chk.message)
+                                    else
+                                        let tc_s: Utf8<0, 512> = inp.toolchain_digest.trim()
+                                        let env_s: Utf8<0, 512> = inp.environment_digest.trim()
+                                        let env_sorted: Seq<EnvClaimKV, 0, 128> = inp.env_claims.sort(cmp_env_kv)
+                                        let env_kv_str: Utf8<0, 4096> = fold env_sorted init "" max_steps 128 |acc, kv|
+                                            let line1: Utf8<0, 4096> = to4096_512(kv.key)
+                                            let line2: Utf8<0, 4096> = to4096_512(kv.val)
+                                            fold_continue(cat4096(acc, cat4096(cat4096(line1, "="), cat4096(line2, "\n"))))
+                                        end
+                                        let tc_norm_c: FChk = if tc_s.byte_len() > 0u64 then norm_sha("toolchain_digest", tc_s, false) else ok_c("") end
+                                        let env_norm_c: FChk = if env_s.byte_len() > 0u64 then norm_sha("environment_digest", env_s, false) else ok_c("") end
+                                        let base_ec: PlannedClaimOp = empty_op()
+                                        let src_ops: Seq<PlannedClaimOp, 0, 256> = if inp.source_sha256.byte_len() > 0u64 || inp.source_revision.byte_len() > 0u64 then
+                                            let s_sha: FChk = if inp.source_sha256.trim().byte_len() > 0u64 then norm_sha("source", inp.source_sha256, false) else err_c("none", "") end
+                                            let cid_s: (Bool, Utf8<0, 256>, FChk) = child_id_spec(prefix256, "source")
+                                            let raw_val: Utf8<0, 512> = first_ne3(inp.source_sha256, inp.source_revision, "")
+                                            let stmt_hint: Utf8<0, 512> = inp.source_revision.trim()
+                                            app_op([; cap 256], PlannedClaimOp {
+                                                ..base_ec, kind: "upsert", id: cid_s.1, id_needs_hash: cid_s.0, id_prefix: prefix256, id_suffix: "source",
+                                                stmt_prefix: if stmt_hint.byte_len() > 0u64 then to512(cat1024("Source revision ", stmt_hint)) else "Source revision " end,
+                                                digest_kind: "source", evidence_sha256: if s_sha.ok then to128(s_sha.val) else "" end,
+                                                digest_preimage: if s_sha.ok then "" else to2048_1024(cat1024("source:", raw_val)) end,
+                                                author: def_au, confidence: 1.0, capsule_sha256: cap128, component_kind: "source",
+                                                source_revision: to256(inp.source_revision)
+                                            })
+                                        else
+                                            [; cap 256]
+                                        end
+                                        let ops2: Seq<PlannedClaimOp, 0, 256> = if inp.recipe_digest.byte_len() > 0u64 then
+                                            let r_sha: FChk = norm_sha("recipe", inp.recipe_digest, false)
+                                            let cid_r: (Bool, Utf8<0, 256>, FChk) = child_id_spec(prefix256, "recipe")
+                                            app_op(src_ops, PlannedClaimOp {
+                                                ..base_ec, kind: "upsert", id: cid_r.1, id_needs_hash: cid_r.0, id_prefix: prefix256, id_suffix: "recipe",
+                                                stmt_prefix: "Build recipe ", digest_kind: "recipe",
+                                                evidence_sha256: if r_sha.ok then to128(r_sha.val) else "" end,
+                                                digest_preimage: if r_sha.ok then "" else to2048_1024(cat1024("recipe:", inp.recipe_digest.trim())) end,
+                                                author: def_au, confidence: 1.0, capsule_sha256: cap128, component_kind: "recipe",
+                                                recipe_digest: to256(inp.recipe_digest)
+                                            })
+                                        else
+                                            src_ops
+                                        end
+                                        let ops3: Seq<PlannedClaimOp, 0, 256> = if tc_s.byte_len() > 0u64 || env_s.byte_len() > 0u64 || inp.env_claims.len() > 0u64 then
+                                            let cid_t: (Bool, Utf8<0, 256>, FChk) = child_id_spec(prefix256, "toolchain")
+                                            let tc_kind: Utf8<0, 64> = if tc_s.byte_len() > 0u64 then "toolchain" else "environment" end
+                                            app_op(ops2, PlannedClaimOp {
+                                                ..base_ec, kind: "upsert", id: cid_t.1, id_needs_hash: cid_t.0, id_prefix: prefix256, id_suffix: "toolchain",
+                                                stmt_prefix: to512(cat1024(cat1024("Build ", tc_kind), " ")), digest_kind: "toolchain_env",
+                                                evidence_sha256: if tc_s.byte_len() > 0u64 && env_s.byte_len() == 0u64 && inp.env_claims.len() == 0u64 && tc_norm_c.ok then to128(tc_norm_c.val) else if tc_s.byte_len() == 0u64 && env_norm_c.ok then to128(env_norm_c.val) else "" end end,
+                                                digest_preimage: "",
+                                                author: def_au, confidence: 1.0, capsule_sha256: cap128, component_kind: tc_kind
+                                            })
+                                        else
+                                            ops2
+                                        end
+                                        let dep_loop: (FChk, Seq<PlannedClaimOp, 0, 256>, UInt64) = fold inp.dependencies init (ok_c(""), ops3, 0u64) max_steps 128 |acc, d|
+                                            if !acc.0.ok then
+                                                fold_break(acc)
+                                            else
+                                                let idx: UInt64 = acc.2
+                                                if d.claim_id.byte_len() > 0u64 && d.sha256.byte_len() == 0u64 then
+                                                    let d256: Utf8<0, 256> = to256(cat1024(d.claim_id, ""))
+                                                    if !emap.has(d256) then
+                                                        fold_break((err_c("missing_reference", cat1024("dependency claim not found: ", d256)), acc.1, idx + 1u64))
+                                                    else
+                                                        fold_continue((ok_c(""), app_op(acc.1, PlannedClaimOp { ..base_ec, kind: "link", id: d256 }), idx + 1u64))
+                                                    end
+                                                else
+                                                    let d_sha: FChk = norm_sha("dependency", d.sha256, false)
+                                                    if !d_sha.ok then
+                                                        fold_break((err_c("invalid_input", cat1024("dependency sha256 error: ", d_sha.message)), acc.1, idx + 1u64))
+                                                    else
+                                                        let d_trim_id: Utf8<0, 512> = d.claim_id.trim()
+                                                        let lab0: Utf8<0, 512> = san_tok(d.name)
+                                                        let lab: Utf8<0, 512> = if lab0.byte_len() > 0u64 then lab0 else to512(cat1024("item-", u64_str(idx))) end
+                                                        let dep_suf: Utf8<0, 256> = to256(cat1024("dep/", lab))
+                                                        let cid_d: (Bool, Utf8<0, 256>, FChk) = if d_trim_id.byte_len() > 0u64 then (false, to256(cat1024(d_trim_id, "")), ok_c("")) else child_id_spec(prefix256, dep_suf) end
+                                                        let d_au: Utf8<0, 512> = first_ne3(d.author, def_au, "speculum")
+                                                        let d_disp: Utf8<0, 512> = first_ne3(d.name, if cid_d.0 then dep_suf else cid_d.1 end, "dep")
+                                                        fold_continue((ok_c(""), app_op(acc.1, PlannedClaimOp {
+                                                            ..base_ec, kind: "upsert", id: cid_d.1, id_needs_hash: cid_d.0, id_prefix: prefix256, id_suffix: dep_suf,
+                                                            stmt_prefix: to512(cat1024("Dependency ", d_disp)), digest_kind: "dep_sha",
+                                                            evidence_sha256: to128(d_sha.val), author: d_au, confidence: 1.0, capsule_sha256: cap128, component_kind: "dependency"
+                                                        }), idx + 1u64))
+                                                    end
+                                                end
+                                            end
+                                        end
+                                        if !dep_loop.0.ok then
+                                            prep_err(dep_loop.0.reason, dep_loop.0.message)
+                                        else
+                                            let ops5: Seq<PlannedClaimOp, 0, 256> = if inp.model_digest.byte_len() > 0u64 || inp.model_name.byte_len() > 0u64 then
+                                                let m_sha: FChk = if inp.model_digest.trim().byte_len() > 0u64 then norm_sha("model", inp.model_digest, false) else err_c("none", "") end
+                                                let cid_m: (Bool, Utf8<0, 256>, FChk) = child_id_spec(prefix256, "model")
+                                                let raw_val: Utf8<0, 512> = first_ne3(inp.model_digest, inp.model_name, "")
+                                                app_op(dep_loop.1, PlannedClaimOp {
+                                                    ..base_ec, kind: "upsert", id: cid_m.1, id_needs_hash: cid_m.0, id_prefix: prefix256, id_suffix: "model",
+                                                    stmt_prefix: if inp.model_name.trim().byte_len() > 0u64 then to512(cat1024("Model ", inp.model_name.trim())) else "Model " end,
+                                                    digest_kind: "model", evidence_sha256: if m_sha.ok then to128(m_sha.val) else "" end,
+                                                    digest_preimage: if m_sha.ok then "" else to2048_1024(cat1024("model:", raw_val)) end,
+                                                    author: def_au, confidence: 1.0, capsule_sha256: cap128, component_kind: "model"
+                                                })
+                                            else
+                                                dep_loop.1
+                                            end
+                                            let sig_loop: (FChk, Seq<PlannedClaimOp, 0, 256>, UInt64) = fold inp.signers init (ok_c(""), ops5, 0u64) max_steps 64 |acc, s|
+                                                if !acc.0.ok then
+                                                    fold_break(acc)
+                                                else
+                                                    let idx: UInt64 = acc.2
+                                                    let skey: Utf8<0, 512> = first_ne3(s.signer_id, s.ed25519_sha256, s.builder_id)
+                                                    if skey.byte_len() == 0u64 then
+                                                        fold_break((err_c("invalid_input", cat1024("signer entry requires signer_id or builder_id at ", u64_str(idx))), acc.1, idx + 1u64))
+                                                    else
+                                                        let tok0: Utf8<0, 512> = san_tok(skey)
+                                                        let tok1: Utf8<0, 512> = if tok0.byte_len() > 12u64 then to512(slice1024(cat1024(tok0, ""), 0u64, 12u64)) else tok0 end
+                                                        let tok: Utf8<0, 512> = if tok1.byte_len() > 0u64 then tok1 else to512(cat1024("signer-", u64_str(idx))) end
+                                                        let s_suf: Utf8<0, 256> = to256(cat1024("identity/", tok))
+                                                        let cid_s: (Bool, Utf8<0, 256>, FChk) = child_id_spec(prefix256, s_suf)
+                                                        let sig_cand: Utf8<0, 512> = first_ne3(s.signer_id, s.ed25519_sha256, "")
+                                                        let s_sha: FChk = if sig_cand.byte_len() > 0u64 then norm_sha("identity", sig_cand, false) else err_c("none", "") end
+                                                        let s_raw: Utf8<0, 512> = first_ne3(sig_cand, skey, "")
+                                                        let s_au: Utf8<0, 512> = first_ne3(s.builder_id, s.signer_id, def_au)
+                                                        let s_rev: Bool = s.revoked || has_revoked_id(existing, s.signer_id, s.ed25519_sha256, s_au)
+                                                        let role_s: Utf8<0, 512> = first_ne3(s.role, "signer", "")
+                                                        let disp_s: Utf8<0, 512> = first_ne3(s.builder_id, skey, "")
+                                                        fold_continue((ok_c(""), app_op(acc.1, PlannedClaimOp {
+                                                            ..base_ec, kind: "upsert", id: cid_s.1, id_needs_hash: cid_s.0, id_prefix: prefix256, id_suffix: s_suf,
+                                                            statement: cat1024(cat1024("Signing identity ", disp_s), cat1024(" (", cat1024(role_s, ")"))),
+                                                            digest_kind: "identity",
+                                                            evidence_sha256: if s_sha.ok then to128(s_sha.val) else "" end,
+                                                            digest_preimage: if s_sha.ok then "" else to2048_1024(cat1024("identity:", s_raw)) end,
+                                                            author: s_au, confidence: 1.0, capsule_sha256: cap128,
+                                                            verdict: if s_rev then "revoked" else "" end, component_kind: "identity",
+                                                            signer_id: to256(s.signer_id), signer_ed25519_sha256: to128(s.ed25519_sha256), revoked: s_rev
+                                                        }), idx + 1u64))
+                                                    end
+                                                end
+                                            end
+                                            if !sig_loop.0.ok then
+                                                prep_err(sig_loop.0.reason, sig_loop.0.message)
+                                            else
+                                                let ops7: Seq<PlannedClaimOp, 0, 256> = if inp.test_suite_digest.byte_len() > 0u64 || inp.test_suite_name.byte_len() > 0u64 then
+                                                    let t_sha: FChk = if inp.test_suite_digest.trim().byte_len() > 0u64 then norm_sha("test_suite", inp.test_suite_digest, false) else err_c("none", "") end
+                                                    let cid_ts: (Bool, Utf8<0, 256>, FChk) = child_id_spec(prefix256, "test-suite")
+                                                    let raw_val: Utf8<0, 512> = first_ne3(inp.test_suite_digest, inp.test_suite_name, "")
+                                                    app_op(sig_loop.1, PlannedClaimOp {
+                                                        ..base_ec, kind: "upsert", id: cid_ts.1, id_needs_hash: cid_ts.0, id_prefix: prefix256, id_suffix: "test-suite",
+                                                        stmt_prefix: if inp.test_suite_name.trim().byte_len() > 0u64 then to512(cat1024("Test suite ", inp.test_suite_name.trim())) else "Test suite " end,
+                                                        digest_kind: "test_suite", evidence_sha256: if t_sha.ok then to128(t_sha.val) else "" end,
+                                                        digest_preimage: if t_sha.ok then "" else to2048_1024(cat1024("test_suite:", raw_val)) end,
+                                                        author: def_au, confidence: 1.0, capsule_sha256: cap128, component_kind: "test_suite"
+                                                    })
+                                                else
+                                                    sig_loop.1
+                                                end
+                                                let extra1: (FChk, Seq<PlannedClaimOp, 0, 256>) = fold inp.extra_dependencies init (ok_c(""), ops7) max_steps 128 |acc, ed|
+                                                    if !acc.0.ok then
+                                                        fold_break(acc)
+                                                    else
+                                                        let te: Utf8<0, 256> = ed.trim()
+                                                        if te.byte_len() == 0u64 then
+                                                            fold_continue(acc)
+                                                        else
+                                                            if !emap.has(te) then
+                                                                fold_break((err_c("missing_reference", cat1024("extra dependency not found: ", te)), acc.1))
+                                                            else
+                                                                fold_continue((ok_c(""), app_op(acc.1, PlannedClaimOp { ..base_ec, kind: "link", id: te })))
+                                                            end
+                                                        end
+                                                    end
+                                                end
+                                                if !extra1.0.ok then
+                                                    prep_err(extra1.0.reason, extra1.0.message)
+                                                else
+                                                    let extra2: (FChk, Seq<PlannedClaimOp, 0, 256>) = fold inp.opt_extra_dependencies init (ok_c(""), extra1.1) max_steps 128 |acc, ed|
+                                                        if !acc.0.ok then
+                                                            fold_break(acc)
+                                                        else
+                                                            let te: Utf8<0, 256> = ed.trim()
+                                                            if te.byte_len() == 0u64 then
+                                                                fold_continue(acc)
+                                                            else
+                                                                if !emap.has(te) then
+                                                                    fold_break((err_c("missing_reference", cat1024("extra dependency not found: ", te)), acc.1))
+                                                                else
+                                                                    fold_continue((ok_c(""), app_op(acc.1, PlannedClaimOp { ..base_ec, kind: "link", id: te })))
+                                                                end
+                                                            end
+                                                        end
+                                                    end
+                                                    if !extra2.0.ok then
+                                                        prep_err(extra2.0.reason, extra2.0.message)
+                                                    else
+                                                        let tgt_id_s: (Bool, Utf8<0, 256>, FChk) = if tgt_trim.byte_len() > 0u64 then
+                                                            (false, to256(tgt_cid_chk.val), ok_c(""))
+                                                        else
+                                                            child_id_spec(prefix256, "artifact")
+                                                        end
+                                                        let art_trim: Utf8<0, 512> = inp.artifact_sha256.trim()
+                                                        let art_c: FChk = if art_trim.byte_len() > 0u64 then norm_sha("artifact_sha256", art_trim, false) else ok_c("") end
+                                                        if art_trim.byte_len() > 0u64 && !art_c.ok then
+                                                            prep_err(art_c.reason, art_c.message)
+                                                        else
+                                                            let sig0_id: Utf8<0, 256> = if inp.signers.len() > 0u64 then to256(inp.signers.get(0u64).unwrap_or(SignerInputItem { builder_id: "", role: "", signer_id: "", ed25519_sha256: "", operator_id: "", host_id: "", revoked: false }).signer_id) else "" end
+                                                            let sig0_ed: Utf8<0, 128> = if inp.signers.len() > 0u64 then to128(inp.signers.get(0u64).unwrap_or(SignerInputItem { builder_id: "", role: "", signer_id: "", ed25519_sha256: "", operator_id: "", host_id: "", revoked: false }).ed25519_sha256) else "" end
+                                                            let tgt_512: Utf8<0, 512> = to512(cat1024(tgt_id_s.1, ""))
+                                                            let art_disp: Utf8<0, 512> = first_ne3(inp.artifact_name, if !tgt_id_s.0 then tgt_512 else "" end, "")
+                                                            let t_stmt_base: Utf8<0, 1024> = cat1024(cat1024("Speculum artifact ", art_disp), cat1024(" verdict=", verdict64))
+                                                            let t_stmt: Utf8<0, 1024> = if method_lo.byte_len() > 0u64 then cat1024(t_stmt_base, cat1024(" method=", method_lo)) else t_stmt_base end
+                                                            let ops_all: Seq<PlannedClaimOp, 0, 256> = app_op(extra2.1, PlannedClaimOp {
+                                                                ..base_ec, kind: "upsert", id: tgt_id_s.1, id_needs_hash: tgt_id_s.0, id_prefix: prefix256, id_suffix: "artifact",
+                                                                statement: t_stmt, digest_kind: "artifact",
+                                                                evidence_sha256: if art_trim.byte_len() > 0u64 then to128(art_c.val) else "" end,
+                                                                author: def_au, confidence: conf, capsule_sha256: cap128,
+                                                                verdict: verdict64, verification_method: method_lo, component_kind: "artifact",
+                                                                signer_id: sig0_id, signer_ed25519_sha256: sig0_ed,
+                                                                source_revision: to256(inp.source_revision), recipe_digest: to256(inp.recipe_digest),
+                                                                revoked: str_eq(verdict64, "revoked"), is_target: true
+                                                            })
+                                                            let use_exp: Bool = !inp.opt_expiry_zero || !inp.expiry_zero
+                                                            let exp_s: Int64 = if !inp.opt_expiry_zero then inp.opt_expiry_sec else inp.expiry_sec end
+                                                            let exp_ns: Int64 = if !inp.opt_expiry_zero then inp.opt_expiry_nsec else inp.expiry_nsec end
+                                                            let parse_utc: Bool = !use_exp && inp.expires_at_utc.trim().byte_len() > 0u64
+                                                            IngestPlanOutcome {
+                                                                ok: true, reason: "", message: "",
+                                                                target_claim_id: tgt_id_s.1, prefix: prefix256, verdict: verdict64,
+                                                                verification_method: method_lo, capsule_sha256: cap128, confidence: conf,
+                                                                expiry_sec: exp_s, expiry_nsec: exp_ns,
+                                                                expiry_from_now_24h: !use_exp && !parse_utc,
+                                                                needs_parse_expires_utc: parse_utc,
+                                                                expires_at_utc: inp.expires_at_utc.trim(),
+                                                                env_claims_preimage: if env_kv_str.byte_len() > 0u64 then cat4096("env-claims:", env_kv_str) else "" end,
+                                                                tc_raw_sha: if tc_norm_c.ok then to512(tc_norm_c.val) else tc_s end,
+                                                                env_raw_sha: if env_norm_c.ok then to512(env_norm_c.val) else env_s end,
+                                                                ops: ops_all
+                                                            }
+                                                        end
+                                                    end
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn decide_upsert(ex: ExistingSummary, new_sha: Utf8<0, 512>, new_author: Utf8<0, 512>, new_deps: Seq<Utf8<0, 256>, 0, 128>, snaps_match: Bool, new_verdict: Utf8<0, 256>, new_method: Utf8<0, 512>, new_capsule: Utf8<0, 512>, new_kind: Utf8<0, 512>, new_signer: Utf8<0, 512>, new_signer_ed: Utf8<0, 512>, new_src_rev: Utf8<0, 512>, new_rec_dig: Utf8<0, 512>, exp_sec: Int64, exp_nsec: Int64, exp_zero: Bool, new_revoked: Bool) -> UpsertDecisionOutcome
+    let sh_c: FChk = norm_sha("evidence_sha256", new_sha, false)
+    let au_c: FChk = chk_safe("author", new_author, 256u64)
+    let ve_c: FChk = chk_ver(new_verdict)
+    let me_c: FChk = chk_safe("verification_method", new_method, 64u64)
+    let ca_c: FChk = norm_sha("capsule_sha256", new_capsule, true)
+    let ck_c: FChk = chk_safe("component_kind", new_kind, 64u64)
+    let si_c: FChk = norm_dig_text("signer_id", new_signer, 256u64)
+    let se_c: FChk = norm_sha("signer_ed25519_sha256", new_signer_ed, true)
+    let sr_c: FChk = norm_dig_text("source_revision", new_src_rev, 256u64)
+    let re_c: FChk = norm_dig_text("recipe_digest", new_rec_dig, 256u64)
+    if !sh_c.ok || !au_c.ok || au_c.val.byte_len() == 0u64 || !ve_c.ok || !me_c.ok || !ca_c.ok || !ck_c.ok || !si_c.ok || !se_c.ok || !sr_c.ok || !re_c.ok || exp_zero then
+        let msg: Utf8<0, 1024> = if !sh_c.ok then sh_c.message else if !au_c.ok || au_c.val.byte_len() == 0u64 then "invalid author" else if !ve_c.ok then ve_c.message else "invalid upsert field" end end end
+        UpsertDecisionOutcome {
+            ok: false, reason: "invalid_input", message: msg, changed: false,
+            evidence_sha256: "", author: "", verdict: "", verification_method: "", capsule_sha256: "",
+            component_kind: "", signer_id: "", signer_ed25519_sha256: "", source_revision: "", recipe_digest: ""
+        }
+    else
+        let n_sh: Utf8<0, 128> = to128(sh_c.val)
+        let n_au: Utf8<0, 512> = to512(au_c.val)
+        let n_ve: Utf8<0, 64> = to64(ve_c.val)
+        let n_me: Utf8<0, 128> = to128(ascii_lower(me_c.val))
+        let n_ca: Utf8<0, 128> = to128(ca_c.val)
+        let n_ck: Utf8<0, 64> = to64(ascii_lower(ck_c.val))
+        let n_si: Utf8<0, 256> = to256(si_c.val)
+        let n_se: Utf8<0, 128> = to128(se_c.val)
+        let n_sr: Utf8<0, 256> = to256(sr_c.val)
+        let n_re: Utf8<0, 256> = to256(re_c.val)
+        let sorted_deps: Seq<Utf8<0, 256>, 0, 128> = new_deps.sort(cmp_str256)
+        let deps_match: Bool = if sorted_deps.len() != ex.dependencies.len() then
+            false
+        else
+            let dn: UInt64 = sorted_deps.len()
+            repeat max_iters 129 with i: UInt64 = 0u64
+                if i >= dn then break true end
+                if !str_eq(sorted_deps.get(i).unwrap_or(""), ex.dependencies.get(i).unwrap_or("")) then break false end
+                continue(i + 1u64)
+            end
+        end
+        let exp_after: Bool = if ex.expiry_zero then true else (exp_sec > ex.expiry_sec || (exp_sec == ex.expiry_sec && exp_nsec > ex.expiry_nsec)) end
+        let changed: Bool = (!str_eq(ex.evidence_sha256, n_sh) || !str_eq(ex.author, n_au) || !deps_match || !snaps_match || !str_eq(ex.verdict, n_ve) || !str_eq(ex.verification_method, n_me) || !str_eq(ex.capsule_sha256, n_ca) || !str_eq(ex.component_kind, n_ck) || !str_eq(ex.signer_id, n_si) || !str_eq(ex.signer_ed25519_sha256, n_se) || !str_eq(ex.source_revision, n_sr) || !str_eq(ex.recipe_digest, n_re) || exp_after || (new_revoked && !ex.revoked) || (ex.stale && !ex.revoked && str_eq(n_ve, "reproduced")))
+        UpsertDecisionOutcome {
+            ok: true, reason: "", message: "", changed: changed,
+            evidence_sha256: n_sh, author: n_au, verdict: n_ve, verification_method: n_me,
+            capsule_sha256: n_ca, component_kind: n_ck, signer_id: n_si,
+            signer_ed25519_sha256: n_se, source_revision: n_sr, recipe_digest: n_re
+        }
+    end
+end
+
+export pure fn speculum_plan_smoke_ok() -> Bool
+    let dep0: DepInputItem = DepInputItem { name: "stdlib-pin", claim_id: "", sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "" }
+    let sig0: SignerInputItem = SignerInputItem { builder_id: "builder-a", role: "owner", signer_id: "1111111111111111111111111111111111111111111111111111111111111111", ed25519_sha256: "", operator_id: "", host_id: "", revoked: false }
+    let inp: ReceiptInput = ReceiptInput {
+        schema: "speculum/receipt/v1", claim_prefix: "svc-a", target_claim_id: "", artifact_name: "svc-a",
+        artifact_sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", capsule_sha256: "",
+        source_revision: "rev-1", source_sha256: "", recipe_digest: "rec-1", toolchain_digest: "tc-1",
+        environment_digest: "", env_claims: [; cap 128], dependencies: [; cap 128],
+        model_digest: "", model_name: "", test_suite_digest: "", test_suite_name: "",
+        verdict: "reproduced", verification_method: "BYTE", method_policy_sha256: "",
+        author: "", signers: [; cap 64], extra_dependencies: [; cap 128],
+        has_confidence: false, confidence: 0.0, expiry_sec: 100i64, expiry_nsec: 0i64, expiry_zero: false, expires_at_utc: "",
+        opt_claim_prefix: "", opt_target_claim_id: "", opt_extra_dependencies: [; cap 128],
+        opt_has_confidence: false, opt_confidence: 0.0, opt_expiry_sec: 0i64, opt_expiry_nsec: 0i64, opt_expiry_zero: true
+    }
+    let r_dep: Result<Seq<DepInputItem, 0, 128>, Unit> = inp.dependencies.append(dep0)
+    let dep_s: Seq<DepInputItem, 0, 128> = match r_dep
+        Ok(s) -> s
+        Err(_) -> inp.dependencies
+    end
+    let r_sig: Result<Seq<SignerInputItem, 0, 64>, Unit> = inp.signers.append(sig0)
+    let sig_s: Seq<SignerInputItem, 0, 64> = match r_sig
+        Ok(s) -> s
+        Err(_) -> inp.signers
+    end
+    let inp2: ReceiptInput = ReceiptInput {
+        ..inp,
+        dependencies: dep_s,
+        signers: sig_s
+    }
+    let r: IngestPlanOutcome = prepare_ingest(inp2, [; cap 512], false)
+    (r.ok && r.ops.len() == 6u64 && str_eq(r.target_claim_id, "svc-a/artifact") && str_eq(r.verification_method, "byte"))
+end

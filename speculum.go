@@ -5,6 +5,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/WillBeebe/vestigium/internal/fariclaims"
+	"github.com/WillBeebe/vestigium/internal/farigraph"
+	"github.com/WillBeebe/vestigium/internal/farireceipt"
+	"github.com/WillBeebe/vestigium/internal/farispeculum"
 )
 
 const (
@@ -164,32 +169,16 @@ func (g *Graph) Revoke(rec RevocationRecord, pinnedKeys []NexPublic, now time.Ti
 }
 
 func (g *Graph) applyVerifiedRevocation(vr VerifiedRevocation, nowUTC time.Time) (RevokeResult, error) {
-	matched := make([]string, 0)
-	target := vr.Payload.TargetValue
-	for _, id := range g.sortedIDs() {
-		c := g.claims[id]
-		var hit bool
-		switch vr.Payload.TargetKind {
-		case "signer_id":
-			hit = claimMatchesIdentity(c, target, target)
-		case "ed25519_sha256":
-			hit = c.SignerEd25519SHA256 == target || (c.ComponentKind == "identity" && c.EvidenceSHA256 == target)
-		case "artifact_sha256":
-			hit = c.EvidenceSHA256 == target
-		case "recipe_digest":
-			hit = c.RecipeDigest == target || (c.ComponentKind == "recipe" && c.EvidenceSHA256 == target)
-		case "capsule_sha256":
-			hit = c.CapsuleSHA256 == target
-		}
-		if hit {
-			if !c.CreatedAt.IsZero() && nowUTC.Before(c.CreatedAt) {
-				return RevokeResult{}, fmt.Errorf("%w: revocation timestamp %s precedes claim %s created_at %s",
-					ErrInvalidInput, nowUTC.Format(time.RFC3339Nano), c.ID, c.CreatedAt.UTC().Format(time.RFC3339Nano))
-			}
-			matched = append(matched, id)
-		}
-	}
-	return g.finalizeMultiRevoke(vr.Payload.TargetKind, target, matched, vr.Payload.Reason, vr.PacketHash, nowUTC), nil
+	sec, nsec, zero, _ := splitTime(nowUTC)
+	res, err := farigraph.TryApplyVerifiedRevocation(
+		claimsToFariRecords(g),
+		vr.Payload.TargetKind,
+		vr.Payload.TargetValue,
+		vr.Payload.Reason,
+		vr.PacketHash,
+		sec, nsec, zero,
+	)
+	return g.finishRevoke(res, err, nowUTC)
 }
 
 // IngestSpeculumReceipt maps normalized Speculum inputs (source, recipe,
@@ -200,61 +189,49 @@ func (g *Graph) IngestSpeculumReceipt(in SpeculumReceiptInput, now time.Time) (I
 	if err != nil {
 		return IngestResult{}, err
 	}
-	verdict, err := validateVerdict(in.Verdict)
+	plan, err := farispeculum.TryPrepareIngest(toFariReceiptInput(in), existingSummaries(g), now.IsZero())
 	if err != nil {
-		return IngestResult{}, err
+		return IngestResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
-	if verdict == "" {
-		return IngestResult{}, fmt.Errorf("%w: speculum verdict is required", ErrInvalidInput)
-	}
-	method, err := validateOptionalSafeText("verification_method", in.VerificationMethod, 64)
-	if err != nil {
-		return IngestResult{}, err
-	}
-	method = strings.ToLower(method)
-	capsuleSHA, err := validateOptionalSHA256("capsule_sha256", in.CapsuleSHA256)
-	if err != nil {
-		return IngestResult{}, err
-	}
-	expiryUTC, err := resolveIngestExpiry(in.Expiry, in.ExpiresAtUTC, nowUTC)
-	if err != nil {
-		return IngestResult{}, err
-	}
-	conf, err := resolveIngestConfidence(in.Confidence, verdict)
-	if err != nil {
-		return IngestResult{}, err
+	if !plan.Ok {
+		return IngestResult{}, mapFariReasonErr(plan.Reason, plan.Message)
 	}
 
-	prefix := strings.TrimSpace(in.ClaimPrefix)
-	if prefix == "" {
-		prefix = deriveClaimPrefix(in)
-	}
-	if err := validateClaimID(prefix); err != nil {
-		return IngestResult{}, fmt.Errorf("%w: invalid claim prefix %q: %v", ErrInvalidInput, prefix, err)
-	}
-
-	targetID := strings.TrimSpace(in.TargetClaimID)
-	if targetID == "" {
-		var err error
-		targetID, err = buildChildClaimID(prefix, "artifact")
+	var expiryUTC time.Time
+	switch {
+	case plan.ExpiryFromNow24h:
+		expiryUTC = nowUTC.Add(24 * time.Hour)
+	case plan.NeedsParseExpiresUtc:
+		parsed, err := time.Parse(time.RFC3339Nano, plan.ExpiresAtUtc)
 		if err != nil {
-			return IngestResult{}, err
+			return IngestResult{}, fmt.Errorf("%w: invalid expires_at_utc %q: %v", ErrInvalidInput, plan.ExpiresAtUtc, err)
 		}
-	} else if err := validateClaimID(targetID); err != nil {
-		return IngestResult{}, err
+		expiryUTC = parsed.UTC()
+	default:
+		expiryUTC = time.Unix(plan.ExpirySec, plan.ExpiryNsec).UTC()
 	}
 
-	defaultAuthor := strings.TrimSpace(in.Author)
-	if defaultAuthor == "" {
-		if len(in.Signers) > 0 {
-			defaultAuthor = firstNonEmpty(in.Signers[0].BuilderID, in.Signers[0].SignerID)
+	envSHA := ""
+	if plan.EnvRawSha != "" {
+		if norm, err := NormalizeSHA256(plan.EnvRawSha); err == nil {
+			envSHA = norm
+		} else {
+			envSHA = DigestString("env:" + plan.EnvRawSha)
 		}
+	} else if plan.EnvClaimsPreimage != "" {
+		envSHA = DigestString(plan.EnvClaimsPreimage)
 	}
-	if defaultAuthor == "" {
-		defaultAuthor = "speculum"
-	}
-	if _, err := validateAuthor(defaultAuthor); err != nil {
-		return IngestResult{}, err
+	tcSHA := envSHA
+	if plan.TcRawSha != "" {
+		rawTC, err := NormalizeSHA256(plan.TcRawSha)
+		if err != nil {
+			rawTC = DigestString("toolchain:" + plan.TcRawSha)
+		}
+		if envSHA == "" {
+			tcSHA = rawTC
+		} else {
+			tcSHA = DigestString("toolchain:" + rawTC + "\nenv:" + envSHA)
+		}
 	}
 
 	candidate := g.Clone()
@@ -270,296 +247,97 @@ func (g *Graph) IngestSpeculumReceipt(in SpeculumReceiptInput, now time.Time) (I
 		}
 	}
 
-	recordUpsert := func(ci ClaimInput) error {
-		state, err := candidate.upsertClaim(ci, nowUTC)
-		if err != nil {
-			return err
-		}
-		switch state {
-		case "added":
-			added = append(added, ci.ID)
-		case "revised":
-			revised = append(revised, ci.ID)
-		case "unchanged":
-			unchanged = append(unchanged, ci.ID)
-		}
-		return nil
-	}
-
-	// 1. Source input claim.
-	if in.SourceSHA256 != "" || in.SourceRevision != "" {
-		srcID, err := buildChildClaimID(prefix, "source")
-		if err != nil {
-			return IngestResult{}, err
-		}
-		srcDigest, err := resolveComponentDigest("source", in.SourceSHA256, in.SourceRevision)
-		if err != nil {
-			return IngestResult{}, err
-		}
-		if err := recordUpsert(ClaimInput{
-			ID:             srcID,
-			Statement:      fmt.Sprintf("Source revision %s", firstNonEmpty(in.SourceRevision, srcDigest[:12])),
-			EvidenceSHA256: srcDigest,
-			Author:         defaultAuthor,
-			Confidence:     1.0,
-			Expiry:         expiryUTC,
-			CapsuleSHA256:  capsuleSHA,
-			ComponentKind:  "source",
-			SourceRevision: in.SourceRevision,
-		}); err != nil {
-			return IngestResult{}, err
-		}
-		addDep(srcID)
-	}
-
-	// 2. Recipe input claim.
-	if in.RecipeDigest != "" {
-		recID, err := buildChildClaimID(prefix, "recipe")
-		if err != nil {
-			return IngestResult{}, err
-		}
-		recSHA, err := resolveComponentDigest("recipe", in.RecipeDigest, in.RecipeDigest)
-		if err != nil {
-			return IngestResult{}, err
-		}
-		if err := recordUpsert(ClaimInput{
-			ID:             recID,
-			Statement:      fmt.Sprintf("Build recipe %s", recSHA[:12]),
-			EvidenceSHA256: recSHA,
-			Author:         defaultAuthor,
-			Confidence:     1.0,
-			Expiry:         expiryUTC,
-			CapsuleSHA256:  capsuleSHA,
-			ComponentKind:  "recipe",
-			RecipeDigest:   in.RecipeDigest,
-		}); err != nil {
-			return IngestResult{}, err
-		}
-		addDep(recID)
-	}
-
-	// 3. Toolchain / Environment input claim.
-	if in.ToolchainDigest != "" || in.EnvironmentDigest != "" || len(in.EnvironmentClaims) > 0 {
-		tcID, err := buildChildClaimID(prefix, "toolchain")
-		if err != nil {
-			return IngestResult{}, err
-		}
-		tcSHA, compKind, err := resolveToolchainEnvDigest(in.ToolchainDigest, in.EnvironmentDigest, in.EnvironmentClaims)
-		if err != nil {
-			return IngestResult{}, err
-		}
-		if err := recordUpsert(ClaimInput{
-			ID:             tcID,
-			Statement:      fmt.Sprintf("Build %s %s", compKind, tcSHA[:12]),
-			EvidenceSHA256: tcSHA,
-			Author:         defaultAuthor,
-			Confidence:     1.0,
-			Expiry:         expiryUTC,
-			CapsuleSHA256:  capsuleSHA,
-			ComponentKind:  compKind,
-		}); err != nil {
-			return IngestResult{}, err
-		}
-		addDep(tcID)
-	}
-
-	// 4. Dependency input claims (either link existing claim IDs or upsert digest claims).
-	for i, dep := range in.Dependencies {
-		if dep.ClaimID != "" && dep.SHA256 == "" {
-			if _, exists := candidate.claims[dep.ClaimID]; !exists {
-				return IngestResult{}, fmt.Errorf("%w: dependency claim %q not found", ErrMissingReference, dep.ClaimID)
-			}
-			addDep(dep.ClaimID)
+	targetID := plan.TargetClaimId
+	for _, op := range plan.Ops {
+		if op.Kind == "link" {
+			addDep(op.Id)
 			continue
 		}
-		depID := strings.TrimSpace(dep.ClaimID)
-		if depID == "" {
-			label := sanitizeIDToken(dep.Name)
-			if label == "" {
-				label = fmt.Sprintf("item-%d", i)
-			}
-			depID, err = buildChildClaimID(prefix, "dep/"+label)
+		claimID := op.Id
+		if op.IdNeedsHash {
+			claimID, err = buildChildClaimID(op.IdPrefix, op.IdSuffix)
 			if err != nil {
 				return IngestResult{}, err
 			}
 		}
-		depSHA, err := NormalizeSHA256(dep.SHA256)
-		if err != nil {
-			return IngestResult{}, fmt.Errorf("%w: dependency %q: %v", ErrInvalidInput, firstNonEmpty(dep.Name, depID), err)
+		sha := op.EvidenceSha256
+		switch {
+		case op.DigestKind == "toolchain_env":
+			sha = tcSHA
+		case op.IsTarget && sha == "":
+			sha = DigestString(fmt.Sprintf("speculum-target:%s:%s:%s:%s", claimID, plan.Verdict, in.SourceRevision, in.RecipeDigest))
+		case sha == "":
+			sha = DigestString(op.DigestPreimage)
 		}
-		depAuthor := firstNonEmpty(dep.Author, defaultAuthor)
-		if err := recordUpsert(ClaimInput{
-			ID:             depID,
-			Statement:      fmt.Sprintf("Dependency %s (%s)", firstNonEmpty(dep.Name, depID), depSHA[:12]),
-			EvidenceSHA256: depSHA,
-			Author:         depAuthor,
-			Confidence:     1.0,
-			Expiry:         expiryUTC,
-			CapsuleSHA256:  capsuleSHA,
-			ComponentKind:  "dependency",
-		}); err != nil {
-			return IngestResult{}, err
-		}
-		addDep(depID)
-	}
 
-	// 5. Model input claim.
-	if in.ModelDigest != "" || in.ModelName != "" {
-		modelID, err := buildChildClaimID(prefix, "model")
-		if err != nil {
-			return IngestResult{}, err
+		stmt := op.Statement
+		if op.IsTarget {
+			targetID = claimID
+			if op.IdNeedsHash && strings.TrimSpace(in.ArtifactName) == "" {
+				stmt = fmt.Sprintf("Speculum artifact %s verdict=%s", claimID, plan.Verdict)
+				if plan.VerificationMethod != "" {
+					stmt += " method=" + plan.VerificationMethod
+				}
+			}
+		} else if stmt == "" {
+			switch {
+			case op.DigestKind == "dep_sha":
+				base := op.StmtPrefix
+				if op.IdNeedsHash && base == "Dependency " {
+					base = "Dependency " + claimID
+				}
+				stmt = base + " (" + sha[:12] + ")"
+			case strings.HasSuffix(op.StmtPrefix, " "):
+				stmt = op.StmtPrefix + sha[:12]
+			default:
+				stmt = op.StmtPrefix
+			}
 		}
-		modelSHA, err := resolveComponentDigest("model", in.ModelDigest, in.ModelName)
-		if err != nil {
-			return IngestResult{}, err
-		}
-		if err := recordUpsert(ClaimInput{
-			ID:             modelID,
-			Statement:      fmt.Sprintf("Model %s", firstNonEmpty(in.ModelName, modelSHA[:12])),
-			EvidenceSHA256: modelSHA,
-			Author:         defaultAuthor,
-			Confidence:     1.0,
-			Expiry:         expiryUTC,
-			CapsuleSHA256:  capsuleSHA,
-			ComponentKind:  "model",
-		}); err != nil {
-			return IngestResult{}, err
-		}
-		addDep(modelID)
-	}
 
-	// 6. Signing identity input claims.
-	for i, s := range in.Signers {
-		signerKey := firstNonEmpty(s.SignerID, s.Ed25519SHA256, s.BuilderID)
-		if signerKey == "" {
-			return IngestResult{}, fmt.Errorf("%w: signer entry %d requires signer_id, ed25519_sha256, or builder_id", ErrInvalidInput, i)
+		var deps []string
+		if op.IsTarget {
+			deps = slices.Clone(inputClaimIDs)
+			slices.Sort(deps)
+		} else {
+			addDep(claimID)
 		}
-		token := sanitizeIDToken(signerKey)
-		if len(token) > 12 {
-			token = token[:12]
-		}
-		if token == "" {
-			token = fmt.Sprintf("signer-%d", i)
-		}
-		sigClaimID, err := buildChildClaimID(prefix, "identity/"+token)
-		if err != nil {
-			return IngestResult{}, err
-		}
-		sigSHA, err := resolveComponentDigest("identity", firstNonEmpty(s.SignerID, s.Ed25519SHA256), signerKey)
-		if err != nil {
-			return IngestResult{}, err
-		}
-		idAuthor := firstNonEmpty(s.BuilderID, s.SignerID, defaultAuthor)
-		idRevoked := s.Revoked || candidate.hasRevokedIdentity(s.SignerID, s.Ed25519SHA256, idAuthor)
-		idVerdict := ""
-		if idRevoked {
-			idVerdict = "revoked"
-		}
-		if err := recordUpsert(ClaimInput{
-			ID:                  sigClaimID,
-			Statement:           fmt.Sprintf("Signing identity %s (%s)", firstNonEmpty(s.BuilderID, signerKey), firstNonEmpty(s.Role, "signer")),
-			EvidenceSHA256:      sigSHA,
-			Author:              idAuthor,
-			Confidence:          1.0,
+
+		state, err := candidate.upsertClaim(ClaimInput{
+			ID:                  claimID,
+			Statement:           stmt,
+			EvidenceSHA256:      sha,
+			Author:              op.Author,
+			Dependencies:        deps,
+			Confidence:          op.Confidence,
 			Expiry:              expiryUTC,
-			CapsuleSHA256:       capsuleSHA,
-			ComponentKind:       "identity",
-			SignerID:            s.SignerID,
-			SignerEd25519SHA256: s.Ed25519SHA256,
-			Revoked:             idRevoked,
-			Verdict:             idVerdict,
-		}); err != nil {
-			return IngestResult{}, err
-		}
-		addDep(sigClaimID)
-	}
-
-	// 7. Test suite input claim.
-	if in.TestSuiteDigest != "" || in.TestSuiteName != "" {
-		tsID, err := buildChildClaimID(prefix, "test-suite")
+			CapsuleSHA256:       op.CapsuleSha256,
+			Verdict:             op.Verdict,
+			VerificationMethod:  op.VerificationMethod,
+			Revoked:             op.Revoked,
+			ComponentKind:       op.ComponentKind,
+			SignerID:            op.SignerId,
+			SignerEd25519SHA256: op.SignerEd25519Sha256,
+			SourceRevision:      op.SourceRevision,
+			RecipeDigest:        op.RecipeDigest,
+		}, nowUTC)
 		if err != nil {
 			return IngestResult{}, err
 		}
-		tsSHA, err := resolveComponentDigest("test_suite", in.TestSuiteDigest, in.TestSuiteName)
-		if err != nil {
-			return IngestResult{}, err
+		switch state {
+		case "added":
+			added = append(added, claimID)
+		case "revised":
+			revised = append(revised, claimID)
+		case "unchanged":
+			unchanged = append(unchanged, claimID)
 		}
-		if err := recordUpsert(ClaimInput{
-			ID:             tsID,
-			Statement:      fmt.Sprintf("Test suite %s", firstNonEmpty(in.TestSuiteName, tsSHA[:12])),
-			EvidenceSHA256: tsSHA,
-			Author:         defaultAuthor,
-			Confidence:     1.0,
-			Expiry:         expiryUTC,
-			CapsuleSHA256:  capsuleSHA,
-			ComponentKind:  "test_suite",
-		}); err != nil {
-			return IngestResult{}, err
-		}
-		addDep(tsID)
 	}
 
-	for _, extraDep := range in.ExtraDependencies {
-		trimmed := strings.TrimSpace(extraDep)
-		if trimmed == "" {
-			continue
-		}
-		if _, exists := candidate.claims[trimmed]; !exists {
-			return IngestResult{}, fmt.Errorf("%w: extra dependency %q not found", ErrMissingReference, trimmed)
-		}
-		addDep(trimmed)
-	}
-
-	targetDeps := slices.Clone(inputClaimIDs)
-	slices.Sort(targetDeps)
-
-	artifactSHA := strings.TrimSpace(in.ArtifactSHA256)
-	if artifactSHA != "" {
-		artifactSHA, err = NormalizeSHA256(artifactSHA)
-		if err != nil {
-			return IngestResult{}, fmt.Errorf("%w: artifact_sha256: %v", ErrInvalidInput, err)
-		}
-	} else {
-		artifactSHA = DigestString(fmt.Sprintf("speculum-target:%s:%s:%s:%s", targetID, verdict, in.SourceRevision, in.RecipeDigest))
-	}
-
-	var primarySignerID, primarySignerEd string
-	if len(in.Signers) > 0 {
-		primarySignerID = in.Signers[0].SignerID
-		primarySignerEd = in.Signers[0].Ed25519SHA256
-	}
-
-	targetStmt := fmt.Sprintf("Speculum artifact %s verdict=%s", firstNonEmpty(in.ArtifactName, targetID), verdict)
-	if method != "" {
-		targetStmt += " method=" + method
-	}
-	if err := recordUpsert(ClaimInput{
-		ID:                  targetID,
-		Statement:           targetStmt,
-		EvidenceSHA256:      artifactSHA,
-		Author:              defaultAuthor,
-		Dependencies:        targetDeps,
-		Confidence:          conf,
-		Expiry:              expiryUTC,
-		CapsuleSHA256:       capsuleSHA,
-		Verdict:             verdict,
-		VerificationMethod:  method,
-		Revoked:             verdict == "revoked",
-		ComponentKind:       "artifact",
-		SignerID:            primarySignerID,
-		SignerEd25519SHA256: primarySignerEd,
-		SourceRevision:      in.SourceRevision,
-		RecipeDigest:        in.RecipeDigest,
-	}); err != nil {
-		return IngestResult{}, err
-	}
-
-	plan, err := candidate.BuildReproPlan(nowUTC, ReproPlanOptions{})
+	reproPlan, err := candidate.BuildReproPlan(nowUTC, ReproPlanOptions{})
 	if err != nil {
 		return IngestResult{}, err
 	}
 
-	// Commit atomically only after all validations and plan generation succeed.
 	g.claims = candidate.claims
 	slices.Sort(added)
 	slices.Sort(revised)
@@ -568,14 +346,14 @@ func (g *Graph) IngestSpeculumReceipt(in SpeculumReceiptInput, now time.Time) (I
 
 	return IngestResult{
 		TargetClaimID:      targetID,
-		Verdict:            verdict,
-		VerificationMethod: method,
-		CapsuleSHA256:      capsuleSHA,
+		Verdict:            plan.Verdict,
+		VerificationMethod: plan.VerificationMethod,
+		CapsuleSHA256:      plan.CapsuleSha256,
 		AddedClaims:        added,
 		RevisedClaims:      revised,
 		UnchangedClaims:    unchanged,
 		InputClaims:        inputClaimIDs,
-		ReproPlan:          plan,
+		ReproPlan:          reproPlan,
 	}, nil
 }
 
@@ -640,100 +418,27 @@ func (g *Graph) IngestCapsule(capsuleBytes []byte, opts IngestOptions, now time.
 // queue at explicit timestamp now, isolating affected stale/expired/revoked
 // claims while listing unaffected fresh claims.
 func (g *Graph) BuildReproPlan(now time.Time, opts ReproPlanOptions) (ReproPlan, error) {
-	nowUTC, err := validateNow(now)
+	sec, nsec, zero, _ := splitTime(now)
+	res, err := farigraph.TryBuildReproPlan(
+		claimsToFariRecords(g),
+		nonNilStrs(opts.TargetIDs),
+		nonNilStrs(opts.ComponentKinds),
+		sec, nsec, zero,
+	)
 	if err != nil {
-		return ReproPlan{}, err
+		return ReproPlan{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
-	var scope map[string]struct{}
-	if len(opts.TargetIDs) > 0 {
-		scope = make(map[string]struct{})
-		var walkUp func(id string)
-		walkUp = func(id string) {
-			if _, seen := scope[id]; seen {
-				return
-			}
-			scope[id] = struct{}{}
-			for _, dep := range g.claims[id].Dependencies {
-				walkUp(dep)
-			}
-		}
-		for _, tid := range opts.TargetIDs {
-			if _, exists := g.claims[tid]; !exists {
-				return ReproPlan{}, fmt.Errorf("%w: target claim %s not found", ErrClaimNotFound, tid)
-			}
-			walkUp(tid)
-		}
+	if !res.Ok {
+		return ReproPlan{}, mapFariReasonErr(res.Reason, res.Message)
 	}
-
-	var kindFilter map[string]struct{}
-	if len(opts.ComponentKinds) > 0 {
-		kindFilter = make(map[string]struct{}, len(opts.ComponentKinds))
-		for _, k := range opts.ComponentKinds {
-			clean := strings.ToLower(strings.TrimSpace(k))
-			if clean != "" {
-				kindFilter[clean] = struct{}{}
-			}
-		}
-	}
-
-	evals, err := g.evaluateAt(nowUTC)
-	if err != nil {
-		return ReproPlan{}, err
-	}
-
-	staleIDs := make([]string, 0)
-	unaffected := make([]string, 0)
-	for _, id := range g.sortedIDs() {
-		if scope != nil {
-			if _, inScope := scope[id]; !inScope {
-				continue
-			}
-		}
-		ev := evals[id]
-		if !ev.stale {
-			unaffected = append(unaffected, id)
-			continue
-		}
-		if kindFilter != nil {
-			if _, ok := kindFilter[g.claims[id].ComponentKind]; !ok {
-				continue
-			}
-		}
-		staleIDs = append(staleIDs, id)
-	}
-
-	slices.SortFunc(staleIDs, func(a, b string) int {
-		return comparePriority(g.claims[a], evals[a].depth, g.claims[b], evals[b].depth)
-	})
-
-	queue := make([]ReproPlanItem, 0, len(staleIDs))
-	for i, id := range staleIDs {
-		c := g.claims[id]
-		ev := evals[id]
-		trigSet := make(map[string]struct{})
-		for _, r := range ev.reasons {
-			if r.SourceID != "" {
-				trigSet[r.SourceID] = struct{}{}
-			}
-		}
-		triggers := make([]string, 0, len(trigSet))
-		for t := range trigSet {
-			triggers = append(triggers, t)
-		}
-		slices.Sort(triggers)
-
-		action := "reproduce"
-		if ev.revoked {
-			action = "replace_revoked"
-		} else if len(ev.blockingDeps) == 0 && ev.expired && c.ComponentKind != "artifact" && c.ComponentKind != "capsule" {
-			action = "revalidate"
-		}
-
+	queue := make([]ReproPlanItem, 0, len(res.Queue))
+	for _, item := range res.Queue {
+		c := g.claims[item.ClaimId]
 		queue = append(queue, ReproPlanItem{
-			Priority:             i + 1,
+			Priority:             int(item.Priority),
 			ClaimID:              c.ID,
 			ComponentKind:        c.ComponentKind,
-			Depth:                ev.depth,
+			Depth:                int(item.Depth),
 			Revision:             c.Revision,
 			Author:               c.Author,
 			SignerID:             c.SignerID,
@@ -744,21 +449,20 @@ func (g *Graph) BuildReproPlan(now time.Time, opts ReproPlanOptions) (ReproPlan,
 			RecipeDigest:         c.RecipeDigest,
 			EvidenceSHA256:       c.EvidenceSHA256,
 			Expiry:               c.Expiry.UTC(),
-			Expired:              ev.expired,
-			Revoked:              ev.revoked,
+			Expired:              item.Expired,
+			Revoked:              item.Revoked,
 			RevocationRef:        c.RevocationRef,
-			Action:               action,
-			Reasons:              slices.Clone(ev.reasons),
-			BlockingDependencies: slices.Clone(ev.blockingDeps),
-			TriggeringInputs:     triggers,
+			Action:               item.Action,
+			Reasons:              reasonsFromFari(item.Reasons),
+			BlockingDependencies: nonNilStrs(item.BlockingDependencies),
+			TriggeringInputs:     nonNilStrs(item.TriggeringInputs),
 		})
 	}
-
 	return ReproPlan{
-		EvaluatedAt:      nowUTC,
-		TotalClaims:      g.Len(),
-		AffectedCount:    len(queue),
-		UnaffectedClaims: unaffected,
+		EvaluatedAt:      now.UTC(),
+		TotalClaims:      int(res.TotalClaims),
+		AffectedCount:    int(res.AffectedCount),
+		UnaffectedClaims: nonNilStrs(res.UnaffectedClaims),
 		Queue:            queue,
 	}, nil
 }
@@ -772,58 +476,26 @@ func (g *Graph) upsertClaim(in ClaimInput, nowUTC time.Time) (string, error) {
 		return "added", nil
 	}
 
-	deps, err := g.validateDependencies(in.ID, in.Dependencies)
-	if err != nil {
-		return "", err
+	seen := make(map[string]struct{}, len(in.Dependencies))
+	deps := make([]string, 0, len(in.Dependencies))
+	for _, dep := range in.Dependencies {
+		if dep == "" {
+			return "", fmt.Errorf("%w: dependency id must not be empty", ErrInvalidInput)
+		}
+		if dep == in.ID {
+			return "", fmt.Errorf("%w: claim %s cannot depend on itself", ErrCycle, in.ID)
+		}
+		if _, dup := seen[dep]; dup {
+			return "", fmt.Errorf("%w: duplicate dependency %q on claim %s", ErrInvalidInput, dep, in.ID)
+		}
+		if _, ok := g.claims[dep]; !ok {
+			return "", fmt.Errorf("%w: claim %s references unknown dependency %q", ErrMissingReference, in.ID, dep)
+		}
+		seen[dep] = struct{}{}
+		deps = append(deps, dep)
 	}
-	shaNorm, err := NormalizeSHA256(in.EvidenceSHA256)
-	if err != nil {
-		return "", err
-	}
-	author, err := validateAuthor(in.Author)
-	if err != nil {
-		return "", err
-	}
-	verdict, err := validateVerdict(in.Verdict)
-	if err != nil {
-		return "", err
-	}
-	method, err := validateOptionalSafeText("verification_method", in.VerificationMethod, 64)
-	if err != nil {
-		return "", err
-	}
-	method = strings.ToLower(method)
-	capsuleSHA, err := validateOptionalSHA256("capsule_sha256", in.CapsuleSHA256)
-	if err != nil {
-		return "", err
-	}
-	compKind, err := validateOptionalSafeText("component_kind", in.ComponentKind, 64)
-	if err != nil {
-		return "", err
-	}
-	compKind = strings.ToLower(compKind)
-	signerID, err := normalizeDigestOrSafeText("signer_id", in.SignerID, 256)
-	if err != nil {
-		return "", err
-	}
-	signerEd, err := validateOptionalSHA256("signer_ed25519_sha256", in.SignerEd25519SHA256)
-	if err != nil {
-		return "", err
-	}
-	srcRev, err := normalizeDigestOrSafeText("source_revision", in.SourceRevision, 256)
-	if err != nil {
-		return "", err
-	}
-	recDig, err := normalizeDigestOrSafeText("recipe_digest", in.RecipeDigest, 256)
-	if err != nil {
-		return "", err
-	}
-	expiryUTC, err := validateExpiry(in.Expiry)
-	if err != nil {
-		return "", err
-	}
+	slices.Sort(deps)
 
-	depsMatch := slices.Equal(existing.Dependencies, deps)
 	snapsMatch := true
 	for _, depID := range deps {
 		dep := g.claims[depID]
@@ -834,23 +506,24 @@ func (g *Graph) upsertClaim(in ClaimInput, nowUTC time.Time) (string, error) {
 		}
 	}
 
-	changed := existing.EvidenceSHA256 != shaNorm ||
-		existing.Author != author ||
-		!depsMatch ||
-		!snapsMatch ||
-		existing.Verdict != verdict ||
-		existing.VerificationMethod != method ||
-		existing.CapsuleSHA256 != capsuleSHA ||
-		existing.ComponentKind != compKind ||
-		existing.SignerID != signerID ||
-		existing.SignerEd25519SHA256 != signerEd ||
-		existing.SourceRevision != srcRev ||
-		existing.RecipeDigest != recDig ||
-		expiryUTC.After(existing.Expiry) ||
-		(in.Revoked && !existing.Revoked) ||
-		(existing.Stale && !existing.Revoked && verdict == "reproduced")
-
-	if !changed {
+	expiryUTC, err := validateExpiry(in.Expiry)
+	if err != nil {
+		return "", err
+	}
+	dec, err := farispeculum.TryDecideUpsert(
+		toExistingSummary(existing),
+		in.EvidenceSHA256, in.Author, deps, snapsMatch,
+		in.Verdict, in.VerificationMethod, in.CapsuleSHA256, in.ComponentKind,
+		in.SignerID, in.SignerEd25519SHA256, in.SourceRevision, in.RecipeDigest,
+		expiryUTC.Unix(), int64(expiryUTC.Nanosecond()), expiryUTC.IsZero(), in.Revoked,
+	)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	if !dec.Ok {
+		return "", mapFariReasonErr(dec.Reason, dec.Message)
+	}
+	if !dec.Changed {
 		return "unchanged", nil
 	}
 
@@ -858,19 +531,19 @@ func (g *Graph) upsertClaim(in ClaimInput, nowUTC time.Time) (string, error) {
 	rev := ClaimRevision{
 		ID:                  in.ID,
 		Statement:           &stmt,
-		EvidenceSHA256:      &shaNorm,
-		Author:              &author,
+		EvidenceSHA256:      &dec.EvidenceSha256,
+		Author:              &dec.Author,
 		Dependencies:        &deps,
 		Confidence:          &in.Confidence,
 		Expiry:              &expiryUTC,
-		CapsuleSHA256:       &capsuleSHA,
-		Verdict:             &verdict,
-		VerificationMethod:  &method,
-		ComponentKind:       &compKind,
-		SignerID:            &signerID,
-		SignerEd25519SHA256: &signerEd,
-		SourceRevision:      &srcRev,
-		RecipeDigest:        &recDig,
+		CapsuleSHA256:       &dec.CapsuleSha256,
+		Verdict:             &dec.Verdict,
+		VerificationMethod:  &dec.VerificationMethod,
+		ComponentKind:       &dec.ComponentKind,
+		SignerID:            &dec.SignerId,
+		SignerEd25519SHA256: &dec.SignerEd25519Sha256,
+		SourceRevision:      &dec.SourceRevision,
+		RecipeDigest:        &dec.RecipeDigest,
 	}
 	if in.Revoked && !existing.Revoked {
 		t := true
@@ -880,26 +553,6 @@ func (g *Graph) upsertClaim(in ClaimInput, nowUTC time.Time) (string, error) {
 		return "", err
 	}
 	return "revised", nil
-}
-
-func (g *Graph) hasRevokedIdentity(signerID, signerEd, author string) bool {
-	normSig, _ := normalizeDigestOrSafeText("signer_id", signerID, 256)
-	normEd, _ := validateOptionalSHA256("signer_ed25519_sha256", signerEd)
-	for _, c := range g.claims {
-		if !c.Revoked {
-			continue
-		}
-		if normSig != "" && (c.SignerID == normSig || c.Author == normSig || (c.ComponentKind == "identity" && c.EvidenceSHA256 == normSig)) {
-			return true
-		}
-		if normEd != "" && (c.SignerEd25519SHA256 == normEd || (c.ComponentKind == "identity" && c.EvidenceSHA256 == normEd)) {
-			return true
-		}
-		if author != "" && c.Author == author && c.ComponentKind == "identity" {
-			return true
-		}
-	}
-	return false
 }
 
 func applyIngestOptions(in *SpeculumReceiptInput, opts IngestOptions) {
@@ -920,160 +573,32 @@ func applyIngestOptions(in *SpeculumReceiptInput, opts IngestOptions) {
 	}
 }
 
-func resolveIngestExpiry(explicit time.Time, rawUTC string, nowUTC time.Time) (time.Time, error) {
-	if !explicit.IsZero() {
-		return explicit.UTC(), nil
-	}
-	if strings.TrimSpace(rawUTC) != "" {
-		t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(rawUTC))
-		if err != nil {
-			return time.Time{}, fmt.Errorf("%w: invalid expires_at_utc %q: %v", ErrInvalidInput, rawUTC, err)
-		}
-		return t.UTC(), nil
-	}
-	return nowUTC.Add(24 * time.Hour), nil
-}
-
-func resolveIngestConfidence(override *float64, verdict string) (float64, error) {
-	if override != nil {
-		if err := validateConfidence(*override); err != nil {
-			return 0, err
-		}
-		return *override, nil
-	}
-	switch verdict {
-	case "reproduced":
-		return 0.95, nil
-	case "unavailable", "inconclusive", "stale":
-		return 0.50, nil
-	default:
-		return 0.10, nil
-	}
-}
-
-func resolveComponentDigest(kind, shaCandidate, fallback string) (string, error) {
-	if strings.TrimSpace(shaCandidate) != "" {
-		if norm, err := NormalizeSHA256(shaCandidate); err == nil {
-			return norm, nil
-		}
-	}
-	val := firstNonEmpty(strings.TrimSpace(shaCandidate), strings.TrimSpace(fallback))
-	if val == "" {
-		return "", fmt.Errorf("%w: %s input requires a digest or identifier", ErrInvalidInput, kind)
-	}
-	return DigestString(kind + ":" + val), nil
-}
-
-func resolveToolchainEnvDigest(toolchain, envDigest string, envClaims map[string]string) (string, string, error) {
-	var envSHA string
-	if strings.TrimSpace(envDigest) != "" {
-		norm, err := NormalizeSHA256(envDigest)
-		if err != nil {
-			envSHA = DigestString("env:" + strings.TrimSpace(envDigest))
-		} else {
-			envSHA = norm
-		}
-	} else if len(envClaims) > 0 {
-		keys := make([]string, 0, len(envClaims))
-		for k := range envClaims {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		var b strings.Builder
-		for _, k := range keys {
-			b.WriteString(k)
-			b.WriteByte('=')
-			b.WriteString(envClaims[k])
-			b.WriteByte('\n')
-		}
-		envSHA = DigestString("env-claims:" + b.String())
-	}
-
-	if strings.TrimSpace(toolchain) != "" {
-		tcSHA, err := NormalizeSHA256(toolchain)
-		if err != nil {
-			tcSHA = DigestString("toolchain:" + strings.TrimSpace(toolchain))
-		}
-		if envSHA == "" {
-			return tcSHA, "toolchain", nil
-		}
-		return DigestString("toolchain:" + tcSHA + "\nenv:" + envSHA), "toolchain", nil
-	}
-	if envSHA == "" {
-		return "", "", fmt.Errorf("%w: toolchain or environment input is empty", ErrInvalidInput)
-	}
-	return envSHA, "environment", nil
-}
-
-func deriveClaimPrefix(in SpeculumReceiptInput) string {
-	base := firstNonEmpty(sanitizeIDToken(in.ArtifactName), sanitizeIDToken(in.CapsuleSHA256), sanitizeIDToken(in.SourceRevision))
-	if len(base) > 32 {
-		base = base[:32]
-	}
-	if base == "" {
-		return "speculum"
-	}
-	return "speculum-" + base
-}
-
 func buildChildClaimID(prefix, suffix string) (string, error) {
-	id := prefix + "/" + suffix
-	if len(id) > 128 {
-		h := DigestString(id)[:12]
-		maxPre := 128 - 1 - len(suffix) - 13
-		if maxPre < 1 {
-			id = "s-" + DigestString(id)[:24]
-		} else {
-			id = prefix[:maxPre] + "-" + h + "/" + suffix
-		}
+	h := DigestString(prefix + "/" + suffix)
+	res, err := fariclaims.TryPlanChildClaimId(prefix, suffix, h[:12], h[:24])
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
-	if err := validateClaimID(id); err != nil {
-		return "", err
+	if !res.Ok {
+		return "", mapFariReasonErr(res.Reason, res.Message)
 	}
-	return id, nil
+	return res.Id, nil
 }
 
 func sanitizeIDToken(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	res, err := fariclaims.TrySanitizeIdToken(raw)
+	if err != nil {
 		return ""
 	}
-	var b strings.Builder
-	for i := 0; i < len(raw); i++ {
-		ch := raw[i]
-		isAlphaNum := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
-		isPunct := ch == '.' || ch == '_' || ch == '-' || ch == ':'
-		if b.Len() == 0 && !isAlphaNum {
-			continue
-		}
-		if isAlphaNum || isPunct {
-			b.WriteByte(ch)
-		} else {
-			b.WriteByte('-')
-		}
-	}
-	return strings.Trim(b.String(), "-._:")
+	return res
 }
 
 func earliestNonEmptyUTC(candidates ...string) string {
-	var best time.Time
-	var bestRaw string
-	for _, raw := range candidates {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
-		}
-		parsed, err := time.Parse(time.RFC3339Nano, trimmed)
-		if err != nil {
-			continue
-		}
-		utc := parsed.UTC()
-		if best.IsZero() || utc.Before(best) {
-			best = utc
-			bestRaw = utc.Format(time.RFC3339Nano)
-		}
+	res, err := farireceipt.TryEarliestUtc(nonNilStrs(candidates))
+	if err != nil {
+		return ""
 	}
-	return bestRaw
+	return res
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -1083,4 +608,73 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func toExistingSummary(c Claim) farispeculum.ExistingSummary {
+	return farispeculum.ExistingSummary{
+		Id:                  c.ID,
+		Revision:            c.Revision,
+		EvidenceSha256:      c.EvidenceSHA256,
+		Author:              c.Author,
+		Dependencies:        nonNilStrs(c.Dependencies),
+		ExpirySec:           c.Expiry.UTC().Unix(),
+		ExpiryNsec:          int64(c.Expiry.UTC().Nanosecond()),
+		ExpiryZero:          c.Expiry.IsZero(),
+		Stale:               c.Stale,
+		Verdict:             c.Verdict,
+		VerificationMethod:  c.VerificationMethod,
+		CapsuleSha256:       c.CapsuleSHA256,
+		ComponentKind:       c.ComponentKind,
+		SignerId:            c.SignerID,
+		SignerEd25519Sha256: c.SignerEd25519SHA256,
+		SourceRevision:      c.SourceRevision,
+		RecipeDigest:        c.RecipeDigest,
+		Revoked:             c.Revoked,
+	}
+}
+
+func existingSummaries(g *Graph) []farispeculum.ExistingSummary {
+	out := make([]farispeculum.ExistingSummary, 0, len(g.claims))
+	for _, id := range g.sortedIDs() {
+		out = append(out, toExistingSummary(g.claims[id]))
+	}
+	return out
+}
+
+func toFariReceiptInput(in SpeculumReceiptInput) farispeculum.ReceiptInput {
+	envClaims := make([]farispeculum.EnvClaimKV, 0, len(in.EnvironmentClaims))
+	for k, v := range in.EnvironmentClaims {
+		envClaims = append(envClaims, farispeculum.EnvClaimKV{Key: k, Val: v})
+	}
+	deps := make([]farispeculum.DepInputItem, 0, len(in.Dependencies))
+	for _, d := range in.Dependencies {
+		deps = append(deps, farispeculum.DepInputItem{Name: d.Name, ClaimId: d.ClaimID, Sha256: d.SHA256, Author: d.Author})
+	}
+	signers := make([]farispeculum.SignerInputItem, 0, len(in.Signers))
+	for _, s := range in.Signers {
+		signers = append(signers, farispeculum.SignerInputItem{
+			BuilderId: s.BuilderID, Role: s.Role, SignerId: s.SignerID,
+			Ed25519Sha256: s.Ed25519SHA256, OperatorId: s.OperatorID, HostId: s.HostID, Revoked: s.Revoked,
+		})
+	}
+	var conf float64
+	if in.Confidence != nil {
+		conf = *in.Confidence
+	}
+	return farispeculum.ReceiptInput{
+		Schema: in.Schema, ClaimPrefix: in.ClaimPrefix, TargetClaimId: in.TargetClaimID,
+		ArtifactName: in.ArtifactName, ArtifactSha256: in.ArtifactSHA256, CapsuleSha256: in.CapsuleSHA256,
+		SourceRevision: in.SourceRevision, SourceSha256: in.SourceSHA256, RecipeDigest: in.RecipeDigest,
+		ToolchainDigest: in.ToolchainDigest, EnvironmentDigest: in.EnvironmentDigest,
+		EnvClaims: envClaims, Dependencies: deps,
+		ModelDigest: in.ModelDigest, ModelName: in.ModelName,
+		TestSuiteDigest: in.TestSuiteDigest, TestSuiteName: in.TestSuiteName,
+		Verdict: in.Verdict, VerificationMethod: in.VerificationMethod,
+		MethodPolicySha256: in.MethodPolicySHA256, Author: in.Author,
+		Signers: signers, ExtraDependencies: nonNilStrs(in.ExtraDependencies),
+		HasConfidence: in.Confidence != nil, Confidence: conf,
+		ExpirySec: in.Expiry.UTC().Unix(), ExpiryNsec: int64(in.Expiry.UTC().Nanosecond()), ExpiryZero: in.Expiry.IsZero(),
+		ExpiresAtUtc:  in.ExpiresAtUTC,
+		OptExpiryZero: true,
+	}
 }

@@ -1,0 +1,809 @@
+fari 5
+
+export application fariseal
+
+profile
+    name "vestigium_seal_policy"
+    max_loop_steps 4194304
+    max_alloc_bytes 67108864
+    max_call_depth 32
+end
+
+export record SealStatusOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+end
+
+export record RetentionPolicyInput
+    present: Bool
+    mode: Utf8<0, 64>
+    min_retain_until_utc: Utf8<0, 128>
+    max_retain_until_utc: Utf8<0, 128>
+    delete_after_expiry: Bool
+    min_sec: Int64
+    min_nsec: Int64
+    min_zero: Bool
+    max_sec: Int64
+    max_nsec: Int64
+    max_zero: Bool
+end
+
+export record FarisHeaderInput
+    schema: Utf8<0, 128>
+    signer_id: Utf8<0, 256>
+    signer_ed25519_sha256: Utf8<0, 128>
+    content_kind: Utf8<0, 128>
+    content_sha256: Utf8<0, 256>
+    content_size: Int64
+    created_at_utc: Utf8<0, 128>
+    expires_at_utc: Utf8<0, 128>
+    labels_count: Int64
+    retention: RetentionPolicyInput
+    created_sec: Int64
+    created_nsec: Int64
+    created_zero: Bool
+    expires_sec: Int64
+    expires_nsec: Int64
+    expires_zero: Bool
+    now_sec: Int64
+    now_nsec: Int64
+    now_zero: Bool
+    pinned_match: Bool
+    payload_sha256_actual: Utf8<0, 128>
+    payload_len_actual: Int64
+    sig_verified: Bool
+end
+
+export record RevocationCheckInput
+    schema: Utf8<0, 128>
+    payload_schema: Utf8<0, 128>
+    target_kind: Utf8<0, 128>
+    target_value: Utf8<0, 256>
+    reason: Utf8<0, 512>
+    effective_at_utc: Utf8<0, 128>
+    issuer_id: Utf8<0, 256>
+    matched_issuer_id: Utf8<0, 256>
+    pinned_keys_count: Int64
+    issuer_matched: Bool
+    pkt_version: Int64
+    pkt_stream_id: Utf8<0, 256>
+    pkt_kind: Utf8<0, 64>
+    pkt_seq: UInt64
+    pkt_total_packets: UInt64
+    pkt_prev_hash: Utf8<0, 128>
+    pkt_payload_sha256: Utf8<0, 128>
+    pkt_payload_sha256_actual: Utf8<0, 128>
+    pkt_payload_len: Int64
+    pkt_author_id: Utf8<0, 256>
+    pkt_created_at_utc: Utf8<0, 128>
+    pkt_sig_len: Int64
+    pkt_sig_ok: Bool
+    want_genesis_hash: Utf8<0, 128>
+    payload_matches_verified: Bool
+end
+
+export record CapsuleEntryInput
+    path: Utf8<0, 512>
+    sha256: Utf8<0, 128>
+    size: Int64
+    media_type: Utf8<0, 128>
+    classification: Utf8<0, 64>
+    encrypted: Bool
+    encrypted_path: Utf8<0, 512>
+    encrypted_sha256: Utf8<0, 128>
+    redacted: Bool
+    raw_exists: Bool
+    raw_size: Int64
+    raw_sha256: Utf8<0, 128>
+    enc_exists: Bool
+    enc_has_farix_magic: Bool
+    enc_sha256_actual: Utf8<0, 128>
+end
+
+export record RedactionRecordInput
+    path: Utf8<0, 512>
+    original_size: Int64
+    commitment_sha256: Utf8<0, 128>
+    salted: Bool
+    salt_hex: Utf8<0, 128>
+    mode: Utf8<0, 64>
+    encrypted_path: Utf8<0, 512>
+    encrypted_sha256: Utf8<0, 128>
+    reason: Utf8<0, 512>
+end
+
+export record CapsuleVerifyInput
+    manifest_schema: Utf8<0, 128>
+    verdict: Utf8<0, 128>
+    redactions_present: Bool
+    redactions_schema: Utf8<0, 128>
+    entries: Seq<CapsuleEntryInput, 0, 256>
+    redactions: Seq<RedactionRecordInput, 0, 256>
+    zip_paths: Seq<Utf8<0, 512>, 0, 256>
+end
+
+export record CapsuleVerifyOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    tree_preimage: Utf8<0, 65536>
+end
+
+pure fn ok_s() -> SealStatusOutcome
+    SealStatusOutcome { ok: true, reason: "", message: "" }
+end
+
+pure fn err_s(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> SealStatusOutcome
+    SealStatusOutcome { ok: false, reason: r, message: m }
+end
+
+pure fn cat1024(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn cat65k(a: Utf8<0, 65536>, b: Utf8<0, 65536>) -> Utf8<0, 65536>
+    let r: Result<Utf8<0, 65536>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn to65k(s: Utf8<0, 1024>) -> Utf8<0, 65536>
+    let r: Result<Utf8<0, 65536>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn slice512(s: Utf8<0, 512>, a: UInt64, b: UInt64) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = s.byte_slice(a, b)
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn app_512(xs: Seq<Utf8<0, 512>, 0, 256>, v: Utf8<0, 512>) -> Seq<Utf8<0, 512>, 0, 256>
+    let r: Result<Seq<Utf8<0, 512>, 0, 256>, Unit> = xs.append(v)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn set_add_512(s: Set<Utf8<0, 512>, 256>, v: Utf8<0, 512>) -> Set<Utf8<0, 512>, 256>
+    let r: Result<Set<Utf8<0, 512>, 256>, Unit> = s.add(v)
+    match r
+        Ok(ns) -> ns
+        Err(_) -> s
+    end
+end
+
+pure fn map_put_red(m: Map<Utf8<0, 512>, RedactionRecordInput, 256>, k: Utf8<0, 512>, v: RedactionRecordInput) -> Map<Utf8<0, 512>, RedactionRecordInput, 256>
+    let r: Result<Map<Utf8<0, 512>, RedactionRecordInput, 256>, Unit> = m.put(k, v)
+    match r
+        Ok(nm) -> nm
+        Err(_) -> m
+    end
+end
+
+pure fn cmp_str512(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Int8
+    let la: UInt64 = a.byte_len()
+    let lb: UInt64 = b.byte_len()
+    let lim: UInt64 = if la < lb then la else lb end
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= lim then break (if la < lb then -1i8 else if la > lb then 1i8 else 0i8 end end) end
+        let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+        let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+        if ba != bb then break (if ba < bb then -1i8 else 1i8 end) end
+        continue(i + 1u64)
+    end
+end
+
+pure fn cmp_entry(a: CapsuleEntryInput, b: CapsuleEntryInput) -> Int8
+    cmp_str512(a.path, b.path)
+end
+
+pure fn i64_str(n: Int64) -> Utf8<0, 32>
+    if n == 0i64 then
+        "0"
+    else
+        let neg: Bool = n < 0i64
+        let u: UInt64 = if neg then ((0i64 - n) as UInt64) else (n as UInt64) end
+        let dig: Utf8<0, 32> = repeat max_iters 24 with v: UInt64 = u, acc: Utf8<0, 32> = ""
+            if v == 0u64 then break acc end
+            let ch: Utf8<0, 4> = match v % 10u64
+                0u64 -> "0"
+                1u64 -> "1"
+                2u64 -> "2"
+                3u64 -> "3"
+                4u64 -> "4"
+                5u64 -> "5"
+                6u64 -> "6"
+                7u64 -> "7"
+                8u64 -> "8"
+                _ -> "9"
+            end
+            let r: Result<Utf8<0, 32>, Unit> = ch.concat(acc)
+            let nxt: Utf8<0, 32> = match r
+                Ok(s) -> s
+                Err(_) -> acc
+            end
+            continue(v / 10u64, nxt)
+        end
+        if neg then
+            let r2: Result<Utf8<0, 32>, Unit> = "-".concat(dig)
+            match r2
+                Ok(s) -> s
+                Err(_) -> dig
+            end
+        else
+            dig
+        end
+    end
+end
+
+pure fn ts_before(s1: Int64, n1: Int64, s2: Int64, n2: Int64) -> Bool
+    (s1 < s2) || (s1 == s2 && n1 < n2)
+end
+
+pure fn is_digit(b: UInt8) -> Bool
+    b >= 48u8 && b <= 57u8
+end
+
+pure fn is_lhex(b: UInt8) -> Bool
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+end
+
+pure fn is_lower_hex64(s: Utf8<0, 256>) -> Bool
+    if s.byte_len() != 64u64 then
+        false
+    else
+        repeat max_iters 65 with i: UInt64 = 0u64
+            if i >= 64u64 then break true end
+            if !is_lhex(s.byte_at(i).unwrap_or(0u8)) then break false end
+            continue(i + 1u64)
+        end
+    end
+end
+
+pure fn to512_1024(s: Utf8<0, 1024>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn is_lower_hex64_128(s: Utf8<0, 128>) -> Bool
+    let r: Result<Utf8<0, 256>, Unit> = s.byte_slice(0u64, s.byte_len())
+    is_lower_hex64(match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end)
+end
+
+pure fn d2(s: Utf8<0, 128>, idx: UInt64) -> Int64
+    let a: UInt8 = s.byte_at(idx).unwrap_or(0u8)
+    let b: UInt8 = s.byte_at(idx + 1u64).unwrap_or(0u8)
+    if !is_digit(a) || !is_digit(b) then -1i64 else ((a - 48u8) as Int64) * 10i64 + ((b - 48u8) as Int64) end
+end
+
+export pure fn is_canonical_utc(ts: Utf8<0, 128>) -> Bool
+    let n: UInt64 = ts.byte_len()
+    if n < 20u64 || n > 30u64 then
+        false
+    else
+        let bad_delim: Bool = (ts.byte_at(4u64).unwrap_or(0u8) != 45u8 || ts.byte_at(7u64).unwrap_or(0u8) != 45u8 || ts.byte_at(10u64).unwrap_or(0u8) != 84u8 || ts.byte_at(13u64).unwrap_or(0u8) != 58u8 || ts.byte_at(16u64).unwrap_or(0u8) != 58u8 || ts.byte_at(n - 1u64).unwrap_or(0u8) != 90u8)
+        if bad_delim then
+            false
+        else
+            let yhi: Int64 = d2(ts, 0u64)
+            let ylo: Int64 = d2(ts, 2u64)
+            let mo: Int64 = d2(ts, 5u64)
+            let dy: Int64 = d2(ts, 8u64)
+            let hr: Int64 = d2(ts, 11u64)
+            let mn: Int64 = d2(ts, 14u64)
+            let sc: Int64 = d2(ts, 17u64)
+            let yr: Int64 = if yhi < 0i64 || ylo < 0i64 then -1i64 else yhi * 100i64 + ylo end
+            let leap: Bool = yr >= 0i64 && ((yr % 4i64 == 0i64 && yr % 100i64 != 0i64) || yr % 400i64 == 0i64)
+            let dim: Int64 = if mo == 2i64 then (if leap then 29i64 else 28i64 end) else (if mo == 4i64 || mo == 6i64 || mo == 9i64 || mo == 11i64 then 30i64 else 31i64 end) end
+            let bad_cal: Bool = (yr < 0i64 || mo < 1i64 || mo > 12i64 || dy < 1i64 || dy > dim || hr < 0i64 || hr > 23i64 || mn < 0i64 || mn > 59i64 || sc < 0i64 || sc > 59i64)
+            if bad_cal then
+                false
+            else
+                if n == 20u64 then
+                    true
+                else
+                    if ts.byte_at(19u64).unwrap_or(0u8) != 46u8 then
+                        false
+                    else
+                        let flen: UInt64 = n - 21u64
+                        if flen == 0u64 || flen > 9u64 || ts.byte_at(n - 2u64).unwrap_or(0u8) == 48u8 then
+                            false
+                        else
+                            repeat max_iters 10 with j: UInt64 = 0u64
+                                if j >= flen then break true end
+                                if !is_digit(ts.byte_at(20u64 + j).unwrap_or(0u8)) then break false end
+                                continue(j + 1u64)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn is_valid_nex_id(s: Utf8<0, 256>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 || n > 128u64 then
+        false
+    else
+        repeat max_iters 129 with i: UInt64 = 0u64
+            if i >= n then break true end
+            let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+            if b <= 32u8 || b == 127u8 then break false end
+            continue(i + 1u64)
+        end
+    end
+end
+
+export pure fn is_valid_nex_packet_kind(k: Utf8<0, 64>) -> Bool
+    (str_eq(k, "work") || str_eq(k, "review") || str_eq(k, "audit") || str_eq(k, "artifact") || str_eq(k, "bundle") || str_eq(k, "repl_log") || str_eq(k, "transcript") || str_eq(k, "release") || str_eq(k, "audio"))
+end
+
+export pure fn is_valid_verdict(v: Utf8<0, 128>) -> Bool
+    let t: Utf8<0, 128> = v.trim()
+    (str_eq(t, "reproduced") || str_eq(t, "signed_mismatch") || str_eq(t, "unverifiable") || str_eq(t, "unavailable") || str_eq(t, "inconclusive") || str_eq(t, "stale") || str_eq(t, "expired") || str_eq(t, "revoked"))
+end
+
+export pure fn validate_capsule_rel_path(p: Utf8<0, 512>) -> SealStatusOutcome
+    let n: UInt64 = p.byte_len()
+    if n == 0u64 || p.contains("\\") || p.starts_with("/") then
+        err_s("tampered", cat1024("unsafe capsule path ", p))
+    else
+        let nul: Bool = repeat max_iters 513 with i: UInt64 = 0u64
+            if i >= n then break false end
+            if p.byte_at(i).unwrap_or(1u8) == 0u8 then break true end
+            continue(i + 1u64)
+        end
+        if nul then
+            err_s("tampered", cat1024("unsafe capsule path ", p))
+        else
+            let bad_seg: Bool = repeat max_iters 513 with i: UInt64 = 0u64, seg_s: UInt64 = 0u64
+                if i >= n then
+                    let seg: Utf8<0, 512> = slice512(p, seg_s, n)
+                    break (seg.byte_len() == 0u64 || str_eq(seg, ".") || str_eq(seg, ".."))
+                end
+                if p.byte_at(i).unwrap_or(0u8) == 47u8 then
+                    let seg: Utf8<0, 512> = slice512(p, seg_s, i)
+                    if seg.byte_len() == 0u64 || str_eq(seg, ".") || str_eq(seg, "..") then break true end
+                    continue(i + 1u64, i + 1u64)
+                end
+                continue(i + 1u64, seg_s + 0u64)
+            end
+            if bad_seg then err_s("tampered", cat1024("invalid capsule path segment in ", p)) else ok_s() end
+        end
+    end
+end
+
+export pure fn validate_faris_framing(total_len: Int64, magic_ok: Bool, flags: UInt64, reserved: UInt64, header_len: UInt64, payload_len: UInt64, footer_match: Bool, canon_hdr_match: Bool, pinned_keys_cnt: Int64) -> SealStatusOutcome
+    let min_len: Int64 = 8i64 + 2i64 + 2i64 + 4i64 + 8i64 + 64i64 + 32i64
+    let max_bytes: Int64 = 67108864i64
+    if pinned_keys_cnt == 0i64 then
+        err_s("invalid_signature", "pinned public key required to verify .faris seal")
+    else
+        if total_len < min_len || total_len > max_bytes then
+            err_s("tampered", "invalid .faris size")
+        else
+            if !magic_ok then
+                err_s("tampered", "invalid .faris magic")
+            else
+                if reserved != 0u64 || (flags != 0u64 && flags != 1u64) then
+                    err_s("tampered", "invalid .faris flags/reserved bits")
+                else
+                    if header_len == 0u64 || header_len > 65536u64 || (header_len as Int64) + min_len > total_len then
+                        err_s("tampered", "invalid .faris header length")
+                    else
+                        if flags == 1u64 && payload_len != 0u64 then
+                            err_s("tampered", "detached .faris must have payload_len == 0")
+                        else
+                            let expected_tot: Int64 = 16i64 + (header_len as Int64) + 8i64 + (payload_len as Int64) + 64i64 + 32i64
+                            if payload_len > 67108864u64 || expected_tot != total_len then
+                                err_s("tampered", ".faris payload length mismatch")
+                            else
+                                if !footer_match then
+                                    err_s("tampered", ".faris footer SHA-256 mismatch")
+                                else
+                                    if !canon_hdr_match then
+                                        err_s("tampered", "non-canonical .faris header bytes")
+                                    else
+                                        ok_s()
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn validate_faris_header(inp: FarisHeaderInput) -> SealStatusOutcome
+    if inp.now_zero then
+        err_s("invalid_time", "invalid timestamp")
+    else
+        if !str_eq(inp.schema, "fari/file/signed/v1") then
+            err_s("tampered", cat1024("unexpected .faris schema ", inp.schema))
+        else
+            if inp.labels_count > 32i64 then
+                err_s("tampered", ".faris labels exceed 32")
+            else
+                let ck_ok: Bool = (str_eq(inp.content_kind, "fari") || str_eq(inp.content_kind, "farib") || str_eq(inp.content_kind, "raw") || str_eq(inp.content_kind, "speculum-capsule") || str_eq(inp.content_kind, "attestation"))
+                if !ck_ok then
+                    err_s("tampered", cat1024("invalid .faris content_kind ", inp.content_kind))
+                else
+                    if inp.created_zero || !is_canonical_utc(inp.created_at_utc) then
+                        err_s("tampered", "invalid .faris created_at_utc")
+                    else
+                        let ret_err: SealStatusOutcome = if inp.retention.present then
+                            let m: Utf8<0, 64> = inp.retention.mode
+                            let m_ok: Bool = str_eq(m, "ephemeral") || str_eq(m, "standard") || str_eq(m, "archival") || str_eq(m, "pinned")
+                            if !m_ok then
+                                err_s("tampered", cat1024("invalid retention mode ", m))
+                            else
+                                if inp.retention.min_retain_until_utc.byte_len() > 0u64 && (inp.retention.min_zero || !is_canonical_utc(inp.retention.min_retain_until_utc)) then
+                                    err_s("tampered", "invalid min_retain_until_utc")
+                                else
+                                    if inp.retention.max_retain_until_utc.byte_len() > 0u64 && (inp.retention.max_zero || !is_canonical_utc(inp.retention.max_retain_until_utc)) then
+                                        err_s("tampered", "invalid max_retain_until_utc")
+                                    else
+                                        if inp.retention.max_retain_until_utc.byte_len() > 0u64 && ts_before(inp.retention.max_sec, inp.retention.max_nsec, inp.created_sec, inp.created_nsec) then
+                                            err_s("tampered", "max_retain_until_utc precedes created_at_utc")
+                                        else
+                                            if !inp.retention.min_zero && !inp.retention.max_zero && ts_before(inp.retention.max_sec, inp.retention.max_nsec, inp.retention.min_sec, inp.retention.min_nsec) then
+                                                err_s("tampered", "max_retain_until_utc precedes min_retain_until_utc")
+                                            else
+                                                ok_s()
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        else
+                            ok_s()
+                        end
+                        if !ret_err.ok then
+                            ret_err
+                        else
+                            if !inp.pinned_match then
+                                err_s("invalid_signature", ".faris signer does not match any pinned key")
+                            else
+                                if !is_lower_hex64(inp.content_sha256) then
+                                    err_s("tampered", "invalid .faris content_sha256")
+                                else
+                                    if inp.content_size < 0i64 then
+                                        err_s("tampered", "negative .faris content_size")
+                                    else
+                                        if !inp.sig_verified then
+                                            err_s("invalid_signature", ".faris Ed25519 signature invalid")
+                                        else
+                                            if inp.payload_len_actual != inp.content_size || !str_eq(inp.payload_sha256_actual, inp.content_sha256) then
+                                                err_s("tampered", ".faris payload digest or size mismatch")
+                                            else
+                                                if inp.expires_at_utc.byte_len() > 0u64 then
+                                                    if inp.expires_zero || !is_canonical_utc(inp.expires_at_utc) then
+                                                        err_s("tampered", "invalid .faris expires_at_utc")
+                                                    else
+                                                        if !ts_before(inp.created_sec, inp.created_nsec, inp.expires_sec, inp.expires_nsec) then
+                                                            err_s("tampered", ".faris expires_at_utc must be after created_at_utc")
+                                                        else
+                                                            if !ts_before(inp.now_sec, inp.now_nsec, inp.expires_sec, inp.expires_nsec) then
+                                                                err_s("expired", cat1024(".faris seal expired at ", inp.expires_at_utc))
+                                                            else
+                                                                ok_s()
+                                                            end
+                                                        end
+                                                    end
+                                                else
+                                                    ok_s()
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn validate_revocation_record(inp: RevocationCheckInput) -> SealStatusOutcome
+    if !str_eq(inp.schema, "speculum/revocation/v1") then
+        err_s("invalid_input", cat1024("unsupported revocation schema ", inp.schema))
+    else
+        if !str_eq(inp.payload_schema, "speculum/revocation-payload/v1") then
+            err_s("invalid_input", cat1024("unsupported revocation payload schema ", inp.payload_schema))
+        else
+            let tk_ok: Bool = (str_eq(inp.target_kind, "signer_id") || str_eq(inp.target_kind, "ed25519_sha256") || str_eq(inp.target_kind, "artifact_sha256") || str_eq(inp.target_kind, "recipe_digest") || str_eq(inp.target_kind, "capsule_sha256"))
+            if !tk_ok then
+                err_s("invalid_input", cat1024("invalid revocation target_kind ", inp.target_kind))
+            else
+                if !is_lower_hex64(inp.target_value) then
+                    err_s("invalid_input", "revocation target_value must be 64 lowercase hex")
+                else
+                    let r_trim: Utf8<0, 512> = inp.reason.trim()
+                    let r_bad: Bool = r_trim.byte_len() == 0u64 || r_trim.byte_len() > 256u64 || (repeat max_iters 257 with i: UInt64 = 0u64
+                        if i >= r_trim.byte_len() then break false end
+                        let b: UInt8 = r_trim.byte_at(i).unwrap_or(0u8)
+                        if b < 32u8 || b == 127u8 then break true end
+                        continue(i + 1u64)
+                    end)
+                    if r_bad then
+                        err_s("invalid_input", "invalid revocation reason")
+                    else
+                        if !is_canonical_utc(inp.effective_at_utc) then
+                            err_s("invalid_input", "invalid revocation effective_at_utc")
+                        else
+                            if inp.pinned_keys_count == 0i64 then
+                                err_s("invalid_signature", "at least one pinned revoker key is required")
+                            else
+                                if !inp.issuer_matched then
+                                    err_s("invalid_signature", "revocation issuer key not in pinned revoker keys")
+                                else
+                                    if !str_eq(inp.issuer_id, inp.matched_issuer_id) then
+                                        err_s("invalid_signature", "revocation payload issuer_id mismatch")
+                                    else
+                                        if !str_eq(inp.pkt_kind, "audit") || inp.pkt_seq != 0u64 || inp.pkt_total_packets != 1u64 then
+                                            err_s("invalid_signature", "invalid revocation proof packet framing")
+                                        else
+                                            if inp.pkt_version != 1i64 then
+                                                err_s("invalid_signature", "unsupported packet version")
+                                            else
+                                                if !is_valid_nex_id(inp.pkt_stream_id) || !is_valid_nex_id(inp.pkt_author_id) then
+                                                    err_s("invalid_signature", "invalid stream_id or author_id")
+                                                else
+                                                    if !str_eq(inp.pkt_author_id, inp.matched_issuer_id) then
+                                                        err_s("invalid_signature", "packet author_id does not match pinned key")
+                                                    else
+                                                        if !is_valid_nex_packet_kind(inp.pkt_kind) then
+                                                            err_s("invalid_signature", "invalid packet kind")
+                                                        else
+                                                            if inp.pkt_total_packets > 1048576u64 || (inp.pkt_total_packets > 0u64 && inp.pkt_seq >= inp.pkt_total_packets) || (inp.pkt_total_packets == 0u64 && inp.pkt_seq >= 1048576u64) then
+                                                                err_s("invalid_signature", "invalid packet seq/total_packets")
+                                                            else
+                                                                if inp.pkt_payload_len > 65536i64 then
+                                                                    err_s("invalid_signature", "packet payload exceeds 65536 bytes")
+                                                                else
+                                                                    if !str_eq(inp.pkt_payload_sha256_actual, inp.pkt_payload_sha256) then
+                                                                        err_s("invalid_signature", "packet payload_sha256 mismatch")
+                                                                    else
+                                                                        if !is_canonical_utc(inp.pkt_created_at_utc) then
+                                                                            err_s("invalid_signature", "invalid packet created_at_utc")
+                                                                        else
+                                                                            if inp.pkt_sig_len != 64i64 || !inp.pkt_sig_ok then
+                                                                                err_s("invalid_signature", "packet Ed25519 signature verification failed")
+                                                                            else
+                                                                                let p16_r: Result<Utf8<0, 32>, Unit> = inp.pkt_payload_sha256.byte_slice(0u64, 16u64)
+                                                                                let p16: Utf8<0, 32> = match p16_r
+                                                                                    Ok(s) -> s
+                                                                                    Err(_) -> ""
+                                                                                end
+                                                                                let ws_r: Result<Utf8<0, 256>, Unit> = cat1024("speculum/revocation/v1/", p16).byte_slice(0u64, 39u64)
+                                                                                let want_stream: Utf8<0, 256> = match ws_r
+                                                                                    Ok(v) -> v
+                                                                                    Err(_) -> ""
+                                                                                end
+                                                                                if !str_eq(inp.pkt_stream_id, want_stream) then
+                                                                                    err_s("invalid_signature", "revocation proof stream_id mismatch")
+                                                                                else
+                                                                                    if !str_eq(inp.pkt_prev_hash, inp.want_genesis_hash) then
+                                                                                        err_s("invalid_signature", "revocation prev_packet_hash mismatch")
+                                                                                    else
+                                                                                        if !inp.payload_matches_verified then
+                                                                                            err_s("invalid_signature", "revocation payload does not match signed proof")
+                                                                                        else
+                                                                                            ok_s()
+                                                                                        end
+                                                                                    end
+                                                                                end
+                                                                            end
+                                                                        end
+                                                                    end
+                                                                end
+                                                            end
+                                                        end
+                                                    end
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+pure fn cap_err(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> CapsuleVerifyOutcome
+    CapsuleVerifyOutcome { ok: false, reason: r, message: m, tree_preimage: "" }
+end
+
+export pure fn verify_capsule_manifest_and_tree(inp: CapsuleVerifyInput) -> CapsuleVerifyOutcome
+    if !str_eq(inp.manifest_schema, "speculum/capsule/v1") then
+        cap_err("tampered", cat1024("unsupported capsule manifest schema ", inp.manifest_schema))
+    else
+        if !is_valid_verdict(inp.verdict) then
+            cap_err("tampered", cat1024("invalid capsule verdict ", inp.verdict))
+        else
+            if inp.redactions_present && !str_eq(inp.redactions_schema, "speculum/redactions/v1") then
+                cap_err("tampered", cat1024("unsupported redactions schema ", inp.redactions_schema))
+            else
+                let red_res: (SealStatusOutcome, Map<Utf8<0, 512>, RedactionRecordInput, 256>) = if !inp.redactions_present then
+                    (ok_s(), map_new<Utf8<0, 512>, RedactionRecordInput, 256>())
+                else
+                    fold inp.redactions init (ok_s(), map_new<Utf8<0, 512>, RedactionRecordInput, 256>()) max_steps 256 |acc, re|
+                        if !acc.0.ok then
+                            fold_break(acc)
+                        else
+                            if acc.1.has(re.path) then
+                                fold_break((err_s("tampered", cat1024("duplicate redaction entry for ", re.path)), acc.1))
+                            else
+                                fold_continue((ok_s(), map_put_red(acc.1, re.path, re)))
+                            end
+                        end
+                    end
+                end
+                if !red_res.0.ok then
+                    cap_err(red_res.0.reason, red_res.0.message)
+                else
+                    let red_map: Map<Utf8<0, 512>, RedactionRecordInput, 256> = red_res.1
+                    let init_decl: Set<Utf8<0, 512>, 256> = set_add_512(set_add_512(set_new<Utf8<0, 512>, 256>(), "manifest.json"), "seal.faris")
+                    let sorted_entries: Seq<CapsuleEntryInput, 0, 256> = inp.entries.sort(cmp_entry)
+                    let tree_acc: (SealStatusOutcome, Set<Utf8<0, 512>, 256>, Set<Utf8<0, 512>, 256>, Seq<Utf8<0, 512>, 0, 256>, Int64) = fold sorted_entries init (ok_s(), set_new<Utf8<0, 512>, 256>(), init_decl, [; cap 256], 0i64) max_steps 256 |acc, e|
+                        if !acc.0.ok then
+                            fold_break(acc)
+                        else
+                            let pchk: SealStatusOutcome = validate_capsule_rel_path(e.path)
+                            if !pchk.ok then
+                                fold_break((pchk, acc.1, acc.2, acc.3, acc.4))
+                            else
+                                if str_eq(e.path, "manifest.json") || str_eq(e.path, "seal.faris") then
+                                    fold_break((err_s("tampered", cat1024("manifest.entries must not contain ", e.path)), acc.1, acc.2, acc.3, acc.4))
+                                else
+                                    if acc.1.has(e.path) then
+                                        fold_break((err_s("tampered", cat1024("duplicate manifest entry ", e.path)), acc.1, acc.2, acc.3, acc.4))
+                                    else
+                                        let seen1: Set<Utf8<0, 512>, 256> = set_add_512(acc.1, e.path)
+                                        if !is_lower_hex64_128(e.sha256) || e.size < 0i64 then
+                                            fold_break((err_s("tampered", cat1024("invalid digest/size on manifest entry ", e.path)), seen1, acc.2, acc.3, acc.4))
+                                        else
+                                            if e.redacted && e.encrypted then
+                                                fold_break((err_s("tampered", cat1024("entry cannot be both redacted and encrypted: ", e.path)), seen1, acc.2, acc.3, acc.4))
+                                            else
+                                                let branch: (SealStatusOutcome, Utf8<0, 512>, Set<Utf8<0, 512>, 256>, Int64) = if e.redacted then
+                                                    if e.raw_exists then
+                                                        (err_s("tampered", cat1024("redacted entry must not have raw bytes in capsule: ", e.path)), "", acc.2, acc.4)
+                                                    else
+                                                        match red_map.get(e.path)
+                                                            None -> (err_s("tampered", cat1024("redacted entry missing redaction record: ", e.path)), "", acc.2, acc.4)
+                                                            Some(re) -> if !str_eq(re.mode, "redacted") || !str_eq(re.commitment_sha256, e.sha256) || re.original_size != e.size then
+                                                                (err_s("tampered", cat1024("redacted entry record mismatch: ", e.path)), "", acc.2, acc.4)
+                                                            else
+                                                                (ok_s(), "redacted", acc.2, acc.4 + 1i64)
+                                                            end
+                                                        end
+                                                    end
+                                                else
+                                                    if e.encrypted then
+                                                        if !is_lower_hex64_128(e.encrypted_sha256) then
+                                                            (err_s("tampered", cat1024("encrypted entry invalid encrypted_sha256: ", e.path)), "", acc.2, acc.4)
+                                                        else
+                                                            if !str_eq(e.encrypted_path, cat1024(e.path, ".farix")) then
+                                                                (err_s("tampered", cat1024("encrypted entry invalid encrypted_path: ", e.path)), "", acc.2, acc.4)
+                                                            else
+                                                                if e.raw_exists then
+                                                                    (err_s("tampered", cat1024("encrypted entry must not expose plaintext: ", e.path)), "", acc.2, acc.4)
+                                                                else
+                                                                    if !e.enc_exists then
+                                                                        (err_s("tampered", cat1024("missing encrypted entry ", e.encrypted_path)), "", acc.2, acc.4)
+                                                                    else
+                                                                        if !e.enc_has_farix_magic then
+                                                                            (err_s("tampered", cat1024("encrypted entry lacks .farix magic: ", e.encrypted_path)), "", acc.2, acc.4)
+                                                                        else
+                                                                            if !str_eq(e.enc_sha256_actual, e.encrypted_sha256) then
+                                                                                (err_s("tampered", cat1024("encrypted entry SHA-256 mismatch: ", e.encrypted_path)), "", acc.2, acc.4)
+                                                                            else
+                                                                                match red_map.get(e.path)
+                                                                                    None -> (err_s("tampered", cat1024("encrypted entry missing redaction record: ", e.path)), "", acc.2, acc.4)
+                                                                                    Some(re) -> if !str_eq(re.mode, "encrypted") || !str_eq(re.commitment_sha256, e.sha256) || !str_eq(re.encrypted_path, e.encrypted_path) || !str_eq(re.encrypted_sha256, e.encrypted_sha256) || re.original_size != e.size then
+                                                                                        (err_s("tampered", cat1024("encrypted entry record mismatch: ", e.path)), "", acc.2, acc.4)
+                                                                                    else
+                                                                                        (ok_s(), to512_1024(cat1024("encrypted:", e.encrypted_sha256)), set_add_512(acc.2, e.encrypted_path), acc.4 + 1i64)
+                                                                                    end
+                                                                                end
+                                                                            end
+                                                                        end
+                                                                    end
+                                                                end
+                                                            end
+                                                        end
+                                                    else
+                                                        if !e.raw_exists then
+                                                            (err_s("tampered", cat1024("missing capsule file ", e.path)), "", acc.2, acc.4)
+                                                        else
+                                                            if e.raw_size != e.size || !str_eq(e.raw_sha256, e.sha256) then
+                                                                (err_s("tampered", cat1024("capsule file SHA-256 or size mismatch: ", e.path)), "", acc.2, acc.4)
+                                                            else
+                                                                (ok_s(), "present", set_add_512(acc.2, e.path), acc.4)
+                                                            end
+                                                        end
+                                                    end
+                                                end
+                                                if !branch.0.ok then
+                                                    fold_break((branch.0, seen1, acc.2, acc.3, acc.4))
+                                                else
+                                                    let line_s: Utf8<0, 1024> = cat1024(cat1024(cat1024(e.path, ":"), cat1024(e.sha256, ":")), cat1024(cat1024(i64_str(e.size), ":"), branch.1))
+                                                    let line_512: Utf8<0, 512> = to512_1024(line_s)
+                                                    fold_continue((ok_s(), seen1, branch.2, app_512(acc.3, line_512), branch.3))
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if !tree_acc.0.ok then
+                        cap_err(tree_acc.0.reason, tree_acc.0.message)
+                    else
+                        if inp.redactions_present && (tree_acc.4 as UInt64) != inp.redactions.len() then
+                            cap_err("tampered", "disclosure/redactions.json contains unmatched entries")
+                        else
+                            let undecl: SealStatusOutcome = fold inp.zip_paths init ok_s() max_steps 256 |acc, zp|
+                                if !acc.ok then
+                                    fold_break(acc)
+                                else
+                                    if !tree_acc.2.has(zp) then fold_break(err_s("tampered", cat1024("undeclared file in capsule archive: ", zp))) else fold_continue(ok_s()) end
+                                end
+                            end
+                            if !undecl.ok then
+                                cap_err(undecl.reason, undecl.message)
+                            else
+                                let joined_r: Result<Utf8<0, 65536>, Unit> = str_join(tree_acc.3, "\n")
+                                let joined: Utf8<0, 65536> = match joined_r
+                                    Ok(s) -> s
+                                    Err(_) -> ""
+                                end
+                                CapsuleVerifyOutcome { ok: true, reason: "", message: "", tree_preimage: joined }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn faris_framing_smoke_ok() -> Bool
+    let ok1: SealStatusOutcome = validate_faris_framing(200i64, true, 0u64, 0u64, 50u64, 30u64, true, true, 1i64)
+    let bad1: SealStatusOutcome = validate_faris_framing(200i64, true, 1u64, 0u64, 50u64, 30u64, true, true, 1i64)
+    let p_ok: SealStatusOutcome = validate_capsule_rel_path("verdict/comparison.json")
+    let p_bad: SealStatusOutcome = validate_capsule_rel_path("../bad")
+    (ok1.ok && !bad1.ok && p_ok.ok && !p_bad.ok)
+end

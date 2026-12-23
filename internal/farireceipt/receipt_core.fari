@@ -1,0 +1,844 @@
+fari 5
+
+export application farireceipt
+
+profile
+    name "vestigium_receipt_core"
+    max_loop_steps 2097152
+    max_alloc_bytes 67108864
+    max_call_depth 32
+end
+
+export record DepInput
+    name: Utf8<0, 512>
+    claim_id: Utf8<0, 512>
+    sha256: Utf8<0, 512>
+    author: Utf8<0, 512>
+end
+
+export record IdentityInput
+    builder_id: Utf8<0, 512>
+    role: Utf8<0, 128>
+    signer_id: Utf8<0, 512>
+    ed25519_sha256: Utf8<0, 512>
+    operator_id: Utf8<0, 512>
+    host_id: Utf8<0, 512>
+    revoked: Bool
+end
+
+export record EnvKV
+    key: Utf8<0, 256>
+    val: Utf8<0, 512>
+end
+
+export record MethodEvidenceInput
+    present: Bool
+    behavioral_transcript_sha256: Utf8<0, 256>
+    toolchain_digest: Utf8<0, 256>
+    provenance_digest: Utf8<0, 256>
+    env_claims: Seq<EnvKV, 0, 64>
+end
+
+export record AttestationSummaryInput
+    verified: Bool
+    signer_id: Utf8<0, 256>
+    signer_ed25519_sha256: Utf8<0, 256>
+    builder_label: Utf8<0, 256>
+    artifact_name: Utf8<0, 512>
+    artifact_sha256: Utf8<0, 256>
+    source_revision: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+    created_at_utc: Utf8<0, 128>
+    expires_at_utc: Utf8<0, 128>
+    method: Utf8<0, 128>
+    method_policy_sha256: Utf8<0, 256>
+    operator_id: Utf8<0, 256>
+    host_id: Utf8<0, 256>
+    method_evidence: MethodEvidenceInput
+end
+
+export record ComparisonReportInput
+    schema: Utf8<0, 128>
+    verdict: Utf8<0, 128>
+    method: Utf8<0, 128>
+    capsule_sha256: Utf8<0, 256>
+    source_revision: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+    expected_source: Utf8<0, 256>
+    expected_recipe: Utf8<0, 256>
+    attestation_a: AttestationSummaryInput
+    attestation_b: AttestationSummaryInput
+    has_signed_mismatch: Bool
+    mismatch_artifact_sha256_a: Utf8<0, 256>
+end
+
+export record QuorumBuilderInput
+    builder_id: Utf8<0, 256>
+    role: Utf8<0, 128>
+    operator_id: Utf8<0, 256>
+    host_id: Utf8<0, 256>
+    verified: Bool
+    revoked: Bool
+    attestation: AttestationSummaryInput
+end
+
+export record QuorumReportInput
+    schema: Utf8<0, 128>
+    verdict: Utf8<0, 128>
+    method: Utf8<0, 128>
+    method_policy_sha256: Utf8<0, 256>
+    capsule_sha256: Utf8<0, 256>
+    source_revision: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+    agreed_artifact_sha256: Utf8<0, 256>
+    builders: Seq<QuorumBuilderInput, 0, 64>
+end
+
+export record NectereReceiptInput
+    schema: Utf8<0, 128>
+    method: Utf8<0, 128>
+    method_policy_sha256: Utf8<0, 256>
+    capsule_sha256: Utf8<0, 256>
+    verdict: Utf8<0, 128>
+    policy_source_sha256: Utf8<0, 256>
+    policy_recipe_sha256: Utf8<0, 256>
+    policy_method: Utf8<0, 128>
+    policy_method_policy_sha256: Utf8<0, 256>
+    has_quorum: Bool
+    parties: Seq<IdentityInput, 0, 64>
+    has_owner_ev: Bool
+    owner_artifact_name: Utf8<0, 512>
+    owner_artifact_sha256: Utf8<0, 256>
+    owner_source_revision: Utf8<0, 256>
+    owner_recipe_digest: Utf8<0, 256>
+    owner_expires_at_utc: Utf8<0, 128>
+    has_witness_ev: Bool
+    witness_artifact_name: Utf8<0, 512>
+    witness_expires_at_utc: Utf8<0, 128>
+    evidence_capsule_sha256: Utf8<0, 256>
+    result_verdict: Utf8<0, 128>
+    result_method: Utf8<0, 128>
+    result_method_policy_sha256: Utf8<0, 256>
+    result_capsule_sha256: Utf8<0, 256>
+    result_owner_sha256: Utf8<0, 256>
+    result_witness_sha256: Utf8<0, 256>
+    result_agreed_artifact_sha: Utf8<0, 256>
+    result_source_revision: Utf8<0, 256>
+    result_recipe_digest: Utf8<0, 256>
+end
+
+export record NormalizedReceipt
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    schema: Utf8<0, 128>
+    claim_prefix: Utf8<0, 512>
+    artifact_name: Utf8<0, 512>
+    artifact_sha256: Utf8<0, 256>
+    capsule_sha256: Utf8<0, 256>
+    source_revision: Utf8<0, 256>
+    source_sha256: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+    toolchain_digest: Utf8<0, 256>
+    test_suite_digest: Utf8<0, 256>
+    test_suite_name: Utf8<0, 256>
+    verdict: Utf8<0, 128>
+    verification_method: Utf8<0, 128>
+    method_policy_sha256: Utf8<0, 256>
+    expires_at_utc: Utf8<0, 128>
+    env_claims: Seq<EnvKV, 0, 128>
+    dependencies: Seq<DepInput, 0, 128>
+    signers: Seq<IdentityInput, 0, 64>
+end
+
+export record DispatchOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    kind: Utf8<0, 64>
+end
+
+export record CapsuleReceiptAssembleInput
+    capsule_id: Utf8<0, 512>
+    capsule_sha256: Utf8<0, 256>
+    source_revision: Utf8<0, 256>
+    recipe_digest: Utf8<0, 256>
+    verdict: Utf8<0, 128>
+    method: Utf8<0, 128>
+    method_policy_sha256: Utf8<0, 256>
+    manifest_expires_at_utc: Utf8<0, 128>
+    seal_expires_at_utc: Utf8<0, 128>
+    seal_signer_id: Utf8<0, 256>
+    seal_signer_ed25519_sha256: Utf8<0, 256>
+    has_comparison: Bool
+    comparison: NormalizedReceipt
+    method_behavioral_sha256: Utf8<0, 256>
+    method_env_toolchain: Utf8<0, 256>
+    method_env_goos: Utf8<0, 64>
+    method_env_goarch: Utf8<0, 64>
+    method_env_compiler: Utf8<0, 256>
+    method_env_sysroot: Utf8<0, 256>
+    quorum_signers: Seq<IdentityInput, 0, 64>
+    attestations: Seq<AttestationSummaryInput, 0, 64>
+    interop_deps: Seq<DepInput, 0, 128>
+    first_artifact_path: Utf8<0, 512>
+    first_artifact_sha256: Utf8<0, 256>
+end
+
+pure fn cat1024(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn slice1024(s: Utf8<0, 1024>, a: UInt64, b: UInt64) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = s.byte_slice(a, b)
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to128(s: Utf8<0, 1024>) -> Utf8<0, 128>
+    let r: Result<Utf8<0, 128>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to256(s: Utf8<0, 1024>) -> Utf8<0, 256>
+    let r: Result<Utf8<0, 256>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to512(s: Utf8<0, 1024>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to64(s: Utf8<0, 1024>) -> Utf8<0, 64>
+    let r: Result<Utf8<0, 64>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn is_alpha_num(b: UInt8) -> Bool
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8)
+end
+
+pure fn is_digit(b: UInt8) -> Bool
+    b >= 48u8 && b <= 57u8
+end
+
+pure fn is_lhex(b: UInt8) -> Bool
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+end
+
+pure fn is_uhex(b: UInt8) -> Bool
+    b >= 65u8 && b <= 70u8
+end
+
+pure fn lower_byte(s: Utf8<0, 1024>, i: UInt64, b: UInt8) -> Utf8<0, 1024>
+    if b < 65u8 || b > 90u8 then
+        slice1024(s, i, i + 1u64)
+    else
+        match b
+            65u8 -> "a"
+            66u8 -> "b"
+            67u8 -> "c"
+            68u8 -> "d"
+            69u8 -> "e"
+            70u8 -> "f"
+            71u8 -> "g"
+            72u8 -> "h"
+            73u8 -> "i"
+            74u8 -> "j"
+            75u8 -> "k"
+            76u8 -> "l"
+            77u8 -> "m"
+            78u8 -> "n"
+            79u8 -> "o"
+            80u8 -> "p"
+            81u8 -> "q"
+            82u8 -> "r"
+            83u8 -> "s"
+            84u8 -> "t"
+            85u8 -> "u"
+            86u8 -> "v"
+            87u8 -> "w"
+            88u8 -> "x"
+            89u8 -> "y"
+            _ -> "z"
+        end
+    end
+end
+
+pure fn ascii_lower(s: Utf8<0, 1024>) -> Utf8<0, 1024>
+    let n: UInt64 = s.byte_len()
+    let res: (Bool, Utf8<0, 1024>) = repeat max_iters 1025 with i: UInt64 = 0u64, up: Bool = false, acc: Utf8<0, 1024> = ""
+        if i >= n then break (up, acc) end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        let is_up: Bool = b >= 65u8 && b <= 90u8
+        let next_up: Bool = up || is_up
+        let nxt: Utf8<0, 1024> = if !next_up then
+            acc
+        else
+            let base: Utf8<0, 1024> = if !up then slice1024(s, 0u64, i) else acc end
+            cat1024(base, lower_byte(s, i, b))
+        end
+        continue(i + 1u64, next_up, nxt)
+    end
+    if res.0 then res.1 else s end
+end
+
+pure fn norm_sha_opt(raw: Utf8<0, 512>) -> (Bool, Utf8<0, 256>)
+    let t: Utf8<0, 1024> = cat1024(raw.trim(), "")
+    if t.byte_len() != 64u64 then
+        (false, "")
+    else
+        let res: (Bool, Bool, Utf8<0, 1024>) = repeat max_iters 65 with i: UInt64 = 0u64, up: Bool = false, acc: Utf8<0, 1024> = ""
+            if i >= 64u64 then break (true, up, acc) end
+            let b: UInt8 = t.byte_at(i).unwrap_or(0u8)
+            if !is_lhex(b) && !is_uhex(b) then break (false, false, "") end
+            let next_up: Bool = up || is_uhex(b)
+            let nxt: Utf8<0, 1024> = if !next_up then
+                acc
+            else
+                let base: Utf8<0, 1024> = if !up then slice1024(t, 0u64, i) else acc end
+                cat1024(base, lower_byte(t, i, b))
+            end
+            continue(i + 1u64, next_up, nxt)
+        end
+        if !res.0 then (false, "") else (true, to256(if res.1 then res.2 else t end)) end
+    end
+end
+
+pure fn is_trim_punct(b: UInt8) -> Bool
+    b == 45u8 || b == 46u8 || b == 95u8 || b == 58u8
+end
+
+pure fn san_tok(raw: Utf8<0, 512>) -> Utf8<0, 512>
+    let t: Utf8<0, 512> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if n == 0u64 then
+        ""
+    else
+        let t1024: Utf8<0, 1024> = cat1024(t, "")
+        let built: Utf8<0, 1024> = repeat max_iters 513 with i: UInt64 = 0u64, acc: Utf8<0, 1024> = ""
+            if i >= n then break acc end
+            let ch: UInt8 = t1024.byte_at(i).unwrap_or(0u8)
+            let is_al: Bool = is_alpha_num(ch)
+            let is_pu: Bool = ch == 46u8 || ch == 95u8 || ch == 45u8 || ch == 58u8
+            if acc.byte_len() == 0u64 && !is_al then
+                continue(i + 1u64, "")
+            else
+                let seg: Utf8<0, 1024> = if is_al || is_pu then slice1024(t1024, i, i + 1u64) else "-" end
+                continue(i + 1u64, cat1024(acc, seg))
+            end
+        end
+        let bn: UInt64 = built.byte_len()
+        let s_i: UInt64 = repeat max_iters 513 with i: UInt64 = 0u64
+            if i >= bn then break i end
+            if !is_trim_punct(built.byte_at(i).unwrap_or(0u8)) then break i end
+            continue(i + 1u64)
+        end
+        let e_i: UInt64 = repeat max_iters 513 with j: UInt64 = bn
+            if j <= s_i then break s_i end
+            if !is_trim_punct(built.byte_at(j - 1u64).unwrap_or(0u8)) then break j end
+            continue(j - 1u64)
+        end
+        to512(slice1024(built, s_i, e_i))
+    end
+end
+
+pure fn fne2(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+    if a.trim().byte_len() > 0u64 then a.trim() else b.trim() end
+end
+
+pure fn fne3(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>) -> Utf8<0, 512>
+    let ta: Utf8<0, 512> = a.trim()
+    if ta.byte_len() > 0u64 then ta else fne2(b, c) end
+end
+
+pure fn fne4(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>, d: Utf8<0, 512>) -> Utf8<0, 512>
+    let ta: Utf8<0, 512> = a.trim()
+    if ta.byte_len() > 0u64 then ta else fne3(b, c, d) end
+end
+
+pure fn d2(s: Utf8<0, 128>, idx: UInt64) -> Int64
+    let a: UInt8 = s.byte_at(idx).unwrap_or(0u8)
+    let b: UInt8 = s.byte_at(idx + 1u64).unwrap_or(0u8)
+    if !is_digit(a) || !is_digit(b) then -1i64 else ((a - 48u8) as Int64) * 10i64 + ((b - 48u8) as Int64) end
+end
+
+pure fn parse_utc_key(raw: Utf8<0, 128>) -> (Bool, Int64, Int64, Int64, Int64, Int64, Int64, Int64)
+    let ts: Utf8<0, 128> = raw.trim()
+    let n: UInt64 = ts.byte_len()
+    if n < 20u64 || n > 30u64 then
+        (false, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64)
+    else
+        let bad_delim: Bool = (ts.byte_at(4u64).unwrap_or(0u8) != 45u8 || ts.byte_at(7u64).unwrap_or(0u8) != 45u8 || ts.byte_at(10u64).unwrap_or(0u8) != 84u8 || ts.byte_at(13u64).unwrap_or(0u8) != 58u8 || ts.byte_at(16u64).unwrap_or(0u8) != 58u8 || ts.byte_at(n - 1u64).unwrap_or(0u8) != 90u8)
+        if bad_delim then
+            (false, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64)
+        else
+            let yhi: Int64 = d2(ts, 0u64)
+            let ylo: Int64 = d2(ts, 2u64)
+            let mo: Int64 = d2(ts, 5u64)
+            let dy: Int64 = d2(ts, 8u64)
+            let hr: Int64 = d2(ts, 11u64)
+            let mn: Int64 = d2(ts, 14u64)
+            let sc: Int64 = d2(ts, 17u64)
+            let yr: Int64 = if yhi < 0i64 || ylo < 0i64 then -1i64 else yhi * 100i64 + ylo end
+            let leap: Bool = yr >= 0i64 && ((yr % 4i64 == 0i64 && yr % 100i64 != 0i64) || yr % 400i64 == 0i64)
+            let dim: Int64 = if mo == 2i64 then (if leap then 29i64 else 28i64 end) else (if mo == 4i64 || mo == 6i64 || mo == 9i64 || mo == 11i64 then 30i64 else 31i64 end) end
+            if yr < 0i64 || mo < 1i64 || mo > 12i64 || dy < 1i64 || dy > dim || hr < 0i64 || hr > 23i64 || mn < 0i64 || mn > 59i64 || sc < 0i64 || sc > 59i64 then
+                (false, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64)
+            else
+                if n == 20u64 then
+                    (true, yr, mo, dy, hr, mn, sc, 0i64)
+                else
+                    if ts.byte_at(19u64).unwrap_or(0u8) != 46u8 then
+                        (false, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64)
+                    else
+                        let flen: UInt64 = n - 21u64
+                        if flen == 0u64 || flen > 9u64 then
+                            (false, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64)
+                        else
+                            let frac: (Bool, Int64) = repeat max_iters 10 with j: UInt64 = 0u64, ns: Int64 = 0i64
+                                if j >= 9u64 then break (true, ns) end
+                                if j >= flen then
+                                    continue(j + 1u64, ns * 10i64)
+                                else
+                                    let d: UInt8 = ts.byte_at(20u64 + j).unwrap_or(0u8)
+                                    if !is_digit(d) then break (false, 0i64) end
+                                    continue(j + 1u64, ns * 10i64 + ((d - 48u8) as Int64))
+                                end
+                            end
+                            (frac.0, yr, mo, dy, hr, mn, sc, frac.1)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+pure fn utc_key_before(a: (Bool, Int64, Int64, Int64, Int64, Int64, Int64, Int64), b: (Bool, Int64, Int64, Int64, Int64, Int64, Int64, Int64)) -> Bool
+    if a.1 != b.1 then
+        a.1 < b.1
+    else
+        if a.2 != b.2 then
+            a.2 < b.2
+        else
+            if a.3 != b.3 then
+                a.3 < b.3
+            else
+                if a.4 != b.4 then
+                    a.4 < b.4
+                else
+                    if a.5 != b.5 then
+                        a.5 < b.5
+                    else
+                        if a.6 != b.6 then a.6 < b.6 else a.7 < b.7 end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn earliest_utc(candidates: Seq<Utf8<0, 128>, 0, 64>) -> Utf8<0, 128>
+    let res: (Bool, (Bool, Int64, Int64, Int64, Int64, Int64, Int64, Int64), Utf8<0, 128>) = fold candidates init (false, (false, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64), "") max_steps 64 |acc, raw|
+        let k: (Bool, Int64, Int64, Int64, Int64, Int64, Int64, Int64) = parse_utc_key(raw)
+        if !k.0 then
+            fold_continue(acc)
+        else
+            if !acc.0 || utc_key_before(k, acc.1) then
+                fold_continue((true, k, raw.trim()))
+            else
+                fold_continue(acc)
+            end
+        end
+    end
+    res.2
+end
+
+pure fn app_sig(xs: Seq<IdentityInput, 0, 64>, item: IdentityInput) -> Seq<IdentityInput, 0, 64>
+    let r: Result<Seq<IdentityInput, 0, 64>, Unit> = xs.append(item)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn app_dep(xs: Seq<DepInput, 0, 128>, item: DepInput) -> Seq<DepInput, 0, 128>
+    let r: Result<Seq<DepInput, 0, 128>, Unit> = xs.append(item)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn app_kv(xs: Seq<EnvKV, 0, 128>, item: EnvKV) -> Seq<EnvKV, 0, 128>
+    let r: Result<Seq<EnvKV, 0, 128>, Unit> = xs.append(item)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn app_utc(xs: Seq<Utf8<0, 128>, 0, 64>, item: Utf8<0, 128>) -> Seq<Utf8<0, 128>, 0, 64>
+    let r: Result<Seq<Utf8<0, 128>, 0, 64>, Unit> = xs.append(item)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn set_add_u256(s: Set<Utf8<0, 256>, 256>, k: Utf8<0, 256>) -> Set<Utf8<0, 256>, 256>
+    let r: Result<Set<Utf8<0, 256>, 256>, Unit> = s.add(k)
+    match r
+        Ok(ns) -> ns
+        Err(_) -> s
+    end
+end
+
+pure fn map_put_env(m: Map<Utf8<0, 256>, Utf8<0, 512>, 128>, k: Utf8<0, 256>, v: Utf8<0, 512>) -> Map<Utf8<0, 256>, Utf8<0, 512>, 128>
+    let r: Result<Map<Utf8<0, 256>, Utf8<0, 512>, 128>, Unit> = m.put(k, v)
+    match r
+        Ok(nm) -> nm
+        Err(_) -> m
+    end
+end
+
+pure fn empty_receipt() -> NormalizedReceipt
+    NormalizedReceipt {
+        ok: true, reason: "", message: "",
+        schema: "", claim_prefix: "", artifact_name: "", artifact_sha256: "", capsule_sha256: "",
+        source_revision: "", source_sha256: "", recipe_digest: "", toolchain_digest: "",
+        test_suite_digest: "", test_suite_name: "", verdict: "", verification_method: "",
+        method_policy_sha256: "", expires_at_utc: "",
+        env_claims: [; cap 128], dependencies: [; cap 128], signers: [; cap 64]
+    }
+end
+
+pure fn norm_err(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> NormalizedReceipt
+    NormalizedReceipt {
+        ..empty_receipt(),
+        ok: false, reason: r, message: m
+    }
+end
+
+pure fn has_signer(xs: Seq<IdentityInput, 0, 64>, sid: Utf8<0, 512>) -> Bool
+    if sid.byte_len() == 0u64 then
+        false
+    else
+        fold xs init false max_steps 64 |hit, s|
+            if hit || str_eq(s.signer_id, sid) then fold_break(true) else fold_continue(false) end
+        end
+    end
+end
+
+pure fn add_summary_signer(xs: Seq<IdentityInput, 0, 64>, s: AttestationSummaryInput, role: Utf8<0, 128>) -> Seq<IdentityInput, 0, 64>
+    if s.signer_id.byte_len() == 0u64 && s.signer_ed25519_sha256.byte_len() == 0u64 && s.builder_label.byte_len() == 0u64 then
+        xs
+    else
+        if has_signer(xs, s.signer_id) then
+            xs
+        else
+            app_sig(xs, IdentityInput {
+                builder_id: s.builder_label, role: role,
+                signer_id: s.signer_id, ed25519_sha256: s.signer_ed25519_sha256,
+                operator_id: s.operator_id, host_id: s.host_id, revoked: false
+            })
+        end
+    end
+end
+
+pure fn apply_evidence(tc: Utf8<0, 256>, ts: Utf8<0, 256>, ts_name: Utf8<0, 256>, env_m: Map<Utf8<0, 256>, Utf8<0, 512>, 128>, ev: MethodEvidenceInput) -> (Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>)
+    if !ev.present then
+        (tc, ts, ts_name, env_m)
+    else
+        let tc1: Utf8<0, 256> = if tc.byte_len() == 0u64 && ev.toolchain_digest.byte_len() > 0u64 then ev.toolchain_digest else tc end
+        let use_ts: Bool = ts.byte_len() == 0u64 && ev.behavioral_transcript_sha256.byte_len() > 0u64
+        let ts1: Utf8<0, 256> = if use_ts then ev.behavioral_transcript_sha256 else ts end
+        let tsn1: Utf8<0, 256> = if use_ts then "behavioral-transcript" else ts_name end
+        let env1: Map<Utf8<0, 256>, Utf8<0, 512>, 128> = fold ev.env_claims init env_m max_steps 64 |m, kv|
+            if kv.key.byte_len() > 0u64 then fold_continue(map_put_env(m, kv.key, kv.val)) else fold_continue(m) end
+        end
+        (tc1, ts1, tsn1, env1)
+    end
+end
+
+pure fn map_to_kvs(m: Map<Utf8<0, 256>, Utf8<0, 512>, 128>) -> Seq<EnvKV, 0, 128>
+    let ks: Seq<Utf8<0, 256>, 0, 128> = m.keys()
+    fold ks init [; cap 128] max_steps 128 |acc, k|
+        fold_continue(app_kv(acc, EnvKV { key: k, val: m.get(k).unwrap_or("") }))
+    end
+end
+
+export pure fn classify_receipt_schema(empty_body: Bool, body_len: Int64, utf8_ok: Bool, schema: Utf8<0, 128>, has_policy: Bool, has_result: Bool) -> DispatchOutcome
+    if empty_body then
+        DispatchOutcome { ok: false, reason: "invalid_input", message: "empty receipt JSON", kind: "" }
+    else
+        if body_len > 1048576i64 then
+            DispatchOutcome { ok: false, reason: "invalid_input", message: "receipt exceeds max bytes", kind: "" }
+        else
+            if !utf8_ok then
+                DispatchOutcome { ok: false, reason: "invalid_input", message: "invalid UTF-8 in receipt JSON", kind: "" }
+            else
+                if str_eq(schema, "speculum/receipt/v1") || str_eq(schema, "vestigium/speculum-receipt/v1") then
+                    DispatchOutcome { ok: true, reason: "", message: "", kind: "direct" }
+                else
+                    if str_eq(schema, "speculum/comparison-report/v1") then
+                        DispatchOutcome { ok: true, reason: "", message: "", kind: "comparison" }
+                    else
+                        if str_eq(schema, "speculum/quorum-report/v1") then
+                            DispatchOutcome { ok: true, reason: "", message: "", kind: "quorum" }
+                        else
+                            if str_eq(schema, "nectere/reproduction-receipt/v1") then
+                                DispatchOutcome { ok: true, reason: "", message: "", kind: "nectere" }
+                            else
+                                if str_eq(schema, "") then
+                                    if has_policy && has_result then
+                                        DispatchOutcome { ok: true, reason: "", message: "", kind: "nectere" }
+                                    else
+                                        DispatchOutcome { ok: false, reason: "invalid_input", message: "receipt schema is required", kind: "" }
+                                    end
+                                else
+                                    DispatchOutcome { ok: false, reason: "unsupported_schema", message: cat1024("unsupported receipt schema ", schema), kind: "" }
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn normalize_comparison_receipt(rep: ComparisonReportInput) -> NormalizedReceipt
+    let art_sha0: Utf8<0, 256> = to256(fne2(rep.attestation_a.artifact_sha256, rep.attestation_b.artifact_sha256))
+    let art_sha: Utf8<0, 256> = if art_sha0.byte_len() == 0u64 && rep.has_signed_mismatch then rep.mismatch_artifact_sha256_a else art_sha0 end
+    let signers1: Seq<IdentityInput, 0, 64> = add_summary_signer([; cap 64], rep.attestation_a, "owner")
+    let signers2: Seq<IdentityInput, 0, 64> = add_summary_signer(signers1, rep.attestation_b, "witness")
+    let ev1: (Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>) = apply_evidence("", "", "", map_new<Utf8<0, 256>, Utf8<0, 512>, 128>(), rep.attestation_a.method_evidence)
+    let ev2: (Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>) = apply_evidence(ev1.0, ev1.1, ev1.2, ev1.3, rep.attestation_b.method_evidence)
+    let exp_list: Seq<Utf8<0, 128>, 0, 64> = app_utc(app_utc([; cap 64], rep.attestation_a.expires_at_utc), rep.attestation_b.expires_at_utc)
+    NormalizedReceipt {
+        ..empty_receipt(),
+        schema: rep.schema,
+        artifact_name: fne2(rep.attestation_a.artifact_name, rep.attestation_b.artifact_name),
+        artifact_sha256: art_sha,
+        capsule_sha256: rep.capsule_sha256,
+        source_revision: to256(fne4(rep.source_revision, rep.expected_source, rep.attestation_a.source_revision, rep.attestation_b.source_revision)),
+        recipe_digest: to256(fne4(rep.recipe_digest, rep.expected_recipe, rep.attestation_a.recipe_digest, rep.attestation_b.recipe_digest)),
+        toolchain_digest: ev2.0,
+        test_suite_digest: ev2.1,
+        test_suite_name: ev2.2,
+        verdict: rep.verdict,
+        verification_method: to128(fne3(rep.method, rep.attestation_a.method, "byte")),
+        method_policy_sha256: to256(fne2(rep.attestation_a.method_policy_sha256, rep.attestation_b.method_policy_sha256)),
+        expires_at_utc: earliest_utc(exp_list),
+        env_claims: map_to_kvs(ev2.3),
+        signers: signers2
+    }
+end
+
+export pure fn normalize_quorum_receipt(rep: QuorumReportInput) -> NormalizedReceipt
+    let init_st: (Utf8<0, 512>, Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Seq<Utf8<0, 128>, 0, 64>, Seq<IdentityInput, 0, 64>, Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>) = ("", rep.agreed_artifact_sha256, rep.source_revision, rep.recipe_digest, [; cap 64], [; cap 64], "", "", "", map_new<Utf8<0, 256>, Utf8<0, 512>, 128>())
+    let fin: (Utf8<0, 512>, Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Seq<Utf8<0, 128>, 0, 64>, Seq<IdentityInput, 0, 64>, Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>) = fold rep.builders init init_st max_steps 64 |acc, b|
+        let aname: Utf8<0, 512> = if acc.0.byte_len() == 0u64 && b.attestation.artifact_name.byte_len() > 0u64 then b.attestation.artifact_name else acc.0 end
+        let asha: Utf8<0, 256> = if acc.1.byte_len() == 0u64 && b.attestation.artifact_sha256.byte_len() > 0u64 then b.attestation.artifact_sha256 else acc.1 end
+        let srev: Utf8<0, 256> = if acc.2.byte_len() == 0u64 then b.attestation.source_revision else acc.2 end
+        let rdig: Utf8<0, 256> = if acc.3.byte_len() == 0u64 then b.attestation.recipe_digest else acc.3 end
+        let exps: Seq<Utf8<0, 128>, 0, 64> = if b.attestation.expires_at_utc.byte_len() > 0u64 then app_utc(acc.4, b.attestation.expires_at_utc) else acc.4 end
+        let sigs: Seq<IdentityInput, 0, 64> = if b.attestation.signer_id.byte_len() > 0u64 || b.attestation.signer_ed25519_sha256.byte_len() > 0u64 || b.builder_id.byte_len() > 0u64 then
+            app_sig(acc.5, IdentityInput {
+                builder_id: fne2(b.builder_id, b.attestation.builder_label), role: b.role,
+                signer_id: b.attestation.signer_id, ed25519_sha256: b.attestation.signer_ed25519_sha256,
+                operator_id: b.operator_id, host_id: b.host_id, revoked: b.revoked
+            })
+        else
+            acc.5
+        end
+        let ev: (Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>) = apply_evidence(acc.6, acc.7, acc.8, acc.9, b.attestation.method_evidence)
+        fold_continue((aname, asha, srev, rdig, exps, sigs, ev.0, ev.1, ev.2, ev.3))
+    end
+    NormalizedReceipt {
+        ..empty_receipt(),
+        schema: rep.schema,
+        artifact_name: fin.0,
+        artifact_sha256: fin.1,
+        capsule_sha256: rep.capsule_sha256,
+        source_revision: fin.2,
+        recipe_digest: fin.3,
+        toolchain_digest: fin.6,
+        test_suite_digest: fin.7,
+        test_suite_name: fin.8,
+        verdict: rep.verdict,
+        verification_method: to128(fne2(rep.method, "byte")),
+        method_policy_sha256: rep.method_policy_sha256,
+        expires_at_utc: earliest_utc(fin.4),
+        env_claims: map_to_kvs(fin.9),
+        signers: fin.5
+    }
+end
+
+export pure fn normalize_nectere_receipt(rec: NectereReceiptInput) -> NormalizedReceipt
+    let owner_art: Utf8<0, 512> = if rec.has_owner_ev then rec.owner_artifact_name else "" end
+    let wit_art: Utf8<0, 512> = if rec.has_witness_ev then rec.witness_artifact_name else "" end
+    let owner_src: Utf8<0, 256> = if rec.has_owner_ev then rec.owner_source_revision else "" end
+    let owner_rec: Utf8<0, 256> = if rec.has_owner_ev then rec.owner_recipe_digest else "" end
+    let owner_exp: Utf8<0, 128> = if rec.has_owner_ev then rec.owner_expires_at_utc else "" end
+    let wit_exp: Utf8<0, 128> = if rec.has_witness_ev then rec.witness_expires_at_utc else "" end
+    let art_sha0: Utf8<0, 256> = to256(fne3(rec.result_agreed_artifact_sha, rec.result_owner_sha256, rec.result_witness_sha256))
+    let art_sha: Utf8<0, 256> = if art_sha0.byte_len() == 0u64 && rec.has_owner_ev then rec.owner_artifact_sha256 else art_sha0 end
+    let exp_list: Seq<Utf8<0, 128>, 0, 64> = app_utc(app_utc([; cap 64], owner_exp), wit_exp)
+    NormalizedReceipt {
+        ..empty_receipt(),
+        schema: to128(fne2(rec.schema, "nectere/reproduction-receipt/v1")),
+        artifact_name: fne2(owner_art, wit_art),
+        artifact_sha256: art_sha,
+        capsule_sha256: to256(fne3(rec.capsule_sha256, rec.result_capsule_sha256, rec.evidence_capsule_sha256)),
+        source_revision: to256(fne3(rec.result_source_revision, owner_src, rec.policy_source_sha256)),
+        source_sha256: rec.policy_source_sha256,
+        recipe_digest: to256(fne3(rec.result_recipe_digest, owner_rec, rec.policy_recipe_sha256)),
+        verdict: to128(fne2(rec.verdict, rec.result_verdict)),
+        verification_method: to128(fne4(rec.method, rec.result_method, rec.policy_method, "byte")),
+        method_policy_sha256: to256(fne3(rec.method_policy_sha256, rec.result_method_policy_sha256, rec.policy_method_policy_sha256)),
+        expires_at_utc: earliest_utc(exp_list),
+        signers: rec.parties
+    }
+end
+
+export pure fn assemble_capsule_receipt(inp: CapsuleReceiptAssembleInput) -> NormalizedReceipt
+    let man_method: Utf8<0, 128> = to128(ascii_lower(cat1024(inp.method, "")))
+    if inp.has_comparison then
+        if !inp.comparison.ok then
+            norm_err("tampered", cat1024("invalid verdict/comparison.json: ", inp.comparison.message))
+        else
+            if !str_eq(inp.comparison.verdict, inp.verdict) then
+                norm_err("tampered", "verdict/comparison.json verdict disagrees with manifest")
+            else
+                if inp.comparison.source_revision.byte_len() > 0u64 && inp.source_revision.byte_len() > 0u64 && !str_eq(inp.comparison.source_revision, inp.source_revision) then
+                    norm_err("tampered", "verdict/comparison.json source_revision mismatch")
+                else
+                    if inp.comparison.recipe_digest.byte_len() > 0u64 && inp.recipe_digest.byte_len() > 0u64 && !str_eq(inp.comparison.recipe_digest, inp.recipe_digest) then
+                        norm_err("tampered", "verdict/comparison.json recipe_digest mismatch")
+                    else
+                        if inp.comparison.verification_method.byte_len() > 0u64 && man_method.byte_len() > 0u64 && !str_eq(inp.comparison.verification_method, man_method) then
+                            norm_err("tampered", "verdict/comparison.json method mismatch")
+                        else
+                            finish_assemble(inp, man_method)
+                        end
+                    end
+                end
+            end
+        end
+    else
+        finish_assemble(inp, man_method)
+    end
+end
+
+pure fn finish_assemble(inp: CapsuleReceiptAssembleInput, man_method: Utf8<0, 128>) -> NormalizedReceipt
+    let c_art_name: Utf8<0, 512> = if inp.has_comparison then inp.comparison.artifact_name else "" end
+    let c_art_sha: Utf8<0, 256> = if inp.has_comparison then inp.comparison.artifact_sha256 else "" end
+    let c_tc: Utf8<0, 256> = if inp.has_comparison then inp.comparison.toolchain_digest else "" end
+    let c_ts: Utf8<0, 256> = if inp.has_comparison then inp.comparison.test_suite_digest else "" end
+    let c_ts_name: Utf8<0, 256> = if inp.has_comparison then inp.comparison.test_suite_name else "" end
+    let c_exp: Utf8<0, 128> = if inp.has_comparison then inp.comparison.expires_at_utc else "" end
+    let base_exps: Seq<Utf8<0, 128>, 0, 64> = app_utc(app_utc(app_utc([; cap 64], inp.manifest_expires_at_utc), inp.seal_expires_at_utc), c_exp)
+    let env0: Map<Utf8<0, 256>, Utf8<0, 512>, 128> = if inp.has_comparison then
+        fold inp.comparison.env_claims init map_new<Utf8<0, 256>, Utf8<0, 512>, 128>() max_steps 128 |m, kv|
+            fold_continue(map_put_env(m, kv.key, kv.val))
+        end
+    else
+        map_new<Utf8<0, 256>, Utf8<0, 512>, 128>()
+    end
+    let ts_init: Utf8<0, 256> = if c_ts.byte_len() == 0u64 && inp.method_behavioral_sha256.byte_len() > 0u64 then inp.method_behavioral_sha256 else c_ts end
+    let tsn_init: Utf8<0, 256> = if c_ts.byte_len() == 0u64 && inp.method_behavioral_sha256.byte_len() > 0u64 then "behavioral-vector" else c_ts_name end
+    let tc_init: Utf8<0, 256> = if c_tc.byte_len() == 0u64 && inp.method_env_toolchain.byte_len() > 0u64 then inp.method_env_toolchain else c_tc end
+    let env1: Map<Utf8<0, 256>, Utf8<0, 512>, 128> = if inp.method_env_goos.byte_len() > 0u64 then map_put_env(env0, "goos", inp.method_env_goos) else env0 end
+    let env2: Map<Utf8<0, 256>, Utf8<0, 512>, 128> = if inp.method_env_goarch.byte_len() > 0u64 then map_put_env(env1, "goarch", inp.method_env_goarch) else env1 end
+    let env3: Map<Utf8<0, 256>, Utf8<0, 512>, 128> = if inp.method_env_compiler.byte_len() > 0u64 then map_put_env(env2, "compiler_digest", inp.method_env_compiler) else env2 end
+    let env4: Map<Utf8<0, 256>, Utf8<0, 512>, 128> = if inp.method_env_sysroot.byte_len() > 0u64 then map_put_env(env3, "sysroot_digest", inp.method_env_sysroot) else env3 end
+    let sigs0: Seq<IdentityInput, 0, 64> = if inp.has_comparison then inp.comparison.signers else [; cap 64] end
+    let sigs1: Seq<IdentityInput, 0, 64> = fold inp.quorum_signers init sigs0 max_steps 64 |sa, q|
+        if has_signer(sa, q.signer_id) then fold_continue(sa) else fold_continue(app_sig(sa, q)) end
+    end
+    let att_acc: (Utf8<0, 512>, Utf8<0, 256>, Seq<Utf8<0, 128>, 0, 64>, Seq<IdentityInput, 0, 64>, Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>) = fold inp.attestations init (c_art_name, c_art_sha, base_exps, sigs1, tc_init, ts_init, tsn_init, env4) max_steps 64 |acc, a|
+        let an: Utf8<0, 512> = if acc.0.byte_len() == 0u64 then a.artifact_name else acc.0 end
+        let asha: Utf8<0, 256> = if acc.1.byte_len() == 0u64 then a.artifact_sha256 else acc.1 end
+        let ex: Seq<Utf8<0, 128>, 0, 64> = if a.expires_at_utc.byte_len() > 0u64 then app_utc(acc.2, a.expires_at_utc) else acc.2 end
+        let sg: Seq<IdentityInput, 0, 64> = add_summary_signer(acc.3, a, "builder")
+        let ev: (Utf8<0, 256>, Utf8<0, 256>, Utf8<0, 256>, Map<Utf8<0, 256>, Utf8<0, 512>, 128>) = apply_evidence(acc.4, acc.5, acc.6, acc.7, a.method_evidence)
+        fold_continue((an, asha, ex, sg, ev.0, ev.1, ev.2, ev.3))
+    end
+    let sigs_fin: Seq<IdentityInput, 0, 64> = if inp.seal_signer_id.byte_len() > 0u64 && !has_signer(att_acc.3, inp.seal_signer_id) then
+        app_sig(att_acc.3, IdentityInput {
+            builder_id: "capsule-sealer", role: "sealer", signer_id: inp.seal_signer_id,
+            ed25519_sha256: inp.seal_signer_ed25519_sha256, operator_id: "", host_id: "", revoked: false
+        })
+    else
+        att_acc.3
+    end
+    let fin_art_sha: Utf8<0, 256> = if att_acc.1.byte_len() == 0u64 && inp.first_artifact_sha256.byte_len() > 0u64 then inp.first_artifact_sha256 else att_acc.1 end
+    let fin_art_name: Utf8<0, 512> = if att_acc.1.byte_len() == 0u64 && att_acc.0.byte_len() == 0u64 then inp.first_artifact_path else att_acc.0 end
+    let deps_res: (Set<Utf8<0, 256>, 256>, Seq<DepInput, 0, 128>) = fold inp.interop_deps init (set_new<Utf8<0, 256>, 256>(), [; cap 128]) max_steps 128 |acc, d|
+        let norm_r: (Bool, Utf8<0, 256>) = norm_sha_opt(d.sha256)
+        if !norm_r.0 || d.name.byte_len() == 0u64 then
+            fold_continue(acc)
+        else
+            let same_art: Bool = fin_art_sha.byte_len() > 0u64 && str_eq(ascii_lower(cat1024(fin_art_sha, "")), norm_r.1)
+            if same_art then
+                fold_continue(acc)
+            else
+                let dkey: Utf8<0, 256> = to256(cat1024(cat1024(d.name, ":"), norm_r.1))
+                if acc.0.has(dkey) then
+                    fold_continue(acc)
+                else
+                    fold_continue((set_add_u256(acc.0, dkey), app_dep(acc.1, DepInput { name: d.name, claim_id: "", sha256: norm_r.1, author: "" })))
+                end
+            end
+        end
+    end
+    NormalizedReceipt {
+        ..empty_receipt(),
+        schema: "speculum/capsule/v1",
+        claim_prefix: san_tok(inp.capsule_id),
+        artifact_name: fin_art_name,
+        artifact_sha256: fin_art_sha,
+        capsule_sha256: inp.capsule_sha256,
+        source_revision: inp.source_revision,
+        recipe_digest: inp.recipe_digest,
+        toolchain_digest: att_acc.4,
+        test_suite_digest: att_acc.5,
+        test_suite_name: att_acc.6,
+        verdict: inp.verdict,
+        verification_method: man_method,
+        method_policy_sha256: inp.method_policy_sha256,
+        expires_at_utc: earliest_utc(att_acc.2),
+        env_claims: map_to_kvs(att_acc.7),
+        dependencies: deps_res.1,
+        signers: sigs_fin
+    }
+end
+
+export pure fn receipt_smoke_ok() -> Bool
+    let d1: DispatchOutcome = classify_receipt_schema(false, 128i64, true, "speculum/comparison-report/v1", false, false)
+    let d2: DispatchOutcome = classify_receipt_schema(false, 128i64, true, "unknown/v9", false, false)
+    let u: Utf8<0, 128> = earliest_utc(app_utc(app_utc([; cap 64], "2031-01-01T00:00:00Z"), "2030-06-01T12:00:00Z"))
+    (d1.ok && str_eq(d1.kind, "comparison") && !d2.ok && str_eq(d2.reason, "unsupported_schema") && str_eq(u, "2030-06-01T12:00:00Z"))
+end

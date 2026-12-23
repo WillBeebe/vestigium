@@ -1,0 +1,631 @@
+fari 5
+
+export application fariclaims
+
+profile
+    name "vestigium_claims_policy"
+    max_loop_steps 262144
+    max_alloc_bytes 67108864
+    max_call_depth 32
+    allow_float64 true
+    float_nan canonical
+    float_inf reject
+    float_rounding half_even
+end
+
+export record ClaimFieldOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 512>
+    normalized: Utf8<0, 8192>
+end
+
+export record ConfidenceOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 512>
+    value: Float64
+end
+
+export record ChildIDOutcome
+    direct_ok: Bool
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 512>
+    id: Utf8<0, 512>
+end
+
+pure fn ok_out(val: Utf8<0, 8192>) -> ClaimFieldOutcome
+    ClaimFieldOutcome { ok: true, reason: "", message: "", normalized: val }
+end
+
+pure fn err_out(reason: Utf8<0, 64>, msg: Utf8<0, 512>) -> ClaimFieldOutcome
+    ClaimFieldOutcome { ok: false, reason: reason, message: msg, normalized: "" }
+end
+
+pure fn cat512(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn cat8192(a: Utf8<0, 8192>, b: Utf8<0, 8192>) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn slice8192(s: Utf8<0, 8192>, start: UInt64, stop: UInt64) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = s.byte_slice(start, stop)
+    match r
+        Ok(sub) -> sub
+        Err(_) -> ""
+    end
+end
+
+pure fn slice1024(s: Utf8<0, 1024>, start: UInt64, stop: UInt64) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = s.byte_slice(start, stop)
+    match r
+        Ok(sub) -> sub
+        Err(_) -> ""
+    end
+end
+
+pure fn is_alpha_num(b: UInt8) -> Bool
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8)
+end
+
+pure fn is_digit(b: UInt8) -> Bool
+    b >= 48u8 && b <= 57u8
+end
+
+pure fn is_lower_hex(b: UInt8) -> Bool
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+end
+
+pure fn is_upper_hex(b: UInt8) -> Bool
+    b >= 65u8 && b <= 70u8
+end
+
+pure fn lower_hex_byte(s: Utf8<0, 8192>, idx: UInt64, b: UInt8) -> Utf8<0, 8192>
+    match b
+        65u8 -> "a"
+        66u8 -> "b"
+        67u8 -> "c"
+        68u8 -> "d"
+        69u8 -> "e"
+        70u8 -> "f"
+        _ -> slice8192(s, idx, idx + 1u64)
+    end
+end
+
+pure fn has_ctrl_byte(s: Utf8<0, 8192>) -> Bool
+    let n: UInt64 = s.byte_len()
+    repeat max_iters 8193 with i: UInt64 = 0u64
+        if i >= n then
+            break false
+        end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        if b < 32u8 || b == 127u8 then
+            break true
+        end
+        continue(i + 1u64)
+    end
+end
+
+export pure fn normalize_sha256(field: Utf8<0, 128>, raw: Utf8<0, 8192>, optional: Bool) -> ClaimFieldOutcome
+    let trimmed: Utf8<0, 8192> = raw.trim()
+    let n: UInt64 = trimmed.byte_len()
+    if optional && n == 0u64 then
+        ok_out("")
+    else
+        if n != 64u64 then
+            err_out("invalid_input", cat512(field, " must be 64 hex characters"))
+        else
+            let res: (Bool, Bool, Utf8<0, 8192>) = repeat max_iters 65 with i: UInt64 = 0u64, seen_upper: Bool = false, acc: Utf8<0, 8192> = ""
+                if i >= 64u64 then
+                    break (true, seen_upper, acc)
+                end
+                let b: UInt8 = trimmed.byte_at(i).unwrap_or(0u8)
+                if !is_lower_hex(b) && !is_upper_hex(b) then
+                    break (false, false, "")
+                end
+                let next_seen: Bool = seen_upper || is_upper_hex(b)
+                let nxt: Utf8<0, 8192> = if !next_seen then
+                    acc
+                else
+                    let base_acc: Utf8<0, 8192> = if !seen_upper then slice8192(trimmed, 0u64, i) else acc end
+                    let ch_s: Utf8<0, 8192> = if is_upper_hex(b) then lower_hex_byte(trimmed, i, b) else slice8192(trimmed, i, i + 1u64) end
+                    cat8192(base_acc, ch_s)
+                end
+                continue(i + 1u64, next_seen, nxt)
+            end
+            if !res.0 then
+                err_out("invalid_input", cat512(field, " must be valid hexadecimal"))
+            else
+                if res.1 then ok_out(res.2) else ok_out(trimmed) end
+            end
+        end
+    end
+end
+
+export pure fn validate_claim_id(id: Utf8<0, 8192>) -> ClaimFieldOutcome
+    let n: UInt64 = id.byte_len()
+    if n == 0u64 then
+        err_out("invalid_input", "claim id must not be empty")
+    else
+        if n > 128u64 then
+            err_out("invalid_input", "claim id exceeds 128 characters")
+        else
+            let b0: UInt8 = id.byte_at(0u64).unwrap_or(0u8)
+            if !is_alpha_num(b0) then
+                err_out("invalid_input", "claim id must start with an ASCII letter or digit")
+            else
+                repeat max_iters 129 with i: UInt64 = 1u64
+                    if i >= n then
+                        break ok_out(id)
+                    end
+                    let ch: UInt8 = id.byte_at(i).unwrap_or(0u8)
+                    let ok_ch: Bool = is_alpha_num(ch) || ch == 46u8 || ch == 95u8 || ch == 45u8 || ch == 58u8 || ch == 47u8
+                    if !ok_ch then
+                        break err_out("invalid_input", "claim id contains invalid character")
+                    end
+                    continue(i + 1u64)
+                end
+            end
+        end
+    end
+end
+
+export pure fn validate_author(author: Utf8<0, 8192>) -> ClaimFieldOutcome
+    let trimmed: Utf8<0, 8192> = author.trim()
+    let n: UInt64 = trimmed.byte_len()
+    if n == 0u64 then
+        err_out("invalid_input", "author must not be empty")
+    else
+        if n > 256u64 then
+            err_out("invalid_input", "author exceeds 256 characters")
+        else
+            if has_ctrl_byte(trimmed) then
+                err_out("invalid_input", "author contains control character")
+            else
+                ok_out(trimmed)
+            end
+        end
+    end
+end
+
+export pure fn validate_statement(stmt: Utf8<0, 16384>) -> ClaimFieldOutcome
+    let trimmed: Utf8<0, 16384> = stmt.trim()
+    let n: UInt64 = trimmed.byte_len()
+    if n > 4096u64 then
+        err_out("invalid_input", "statement exceeds 4096 characters")
+    else
+        let has_nul: Bool = repeat max_iters 4097 with i: UInt64 = 0u64
+            if i >= n then
+                break false
+            end
+            if trimmed.byte_at(i).unwrap_or(1u8) == 0u8 then
+                break true
+            end
+            continue(i + 1u64)
+        end
+        if has_nul then
+            err_out("invalid_input", "statement contains NUL byte")
+        else
+            let out_r: Result<Utf8<0, 8192>, Unit> = trimmed.byte_slice(0u64, n)
+            match out_r
+                Ok(s) -> ok_out(s)
+                Err(_) -> err_out("invalid_input", "statement exceeds 4096 characters")
+            end
+        end
+    end
+end
+
+export pure fn validate_confidence(c: Float64) -> ClaimFieldOutcome
+    if is_nan(c) || is_inf(c) || c < 0.0 || c > 1.0 then
+        err_out("invalid_input", "confidence must be a finite number in [0, 1]")
+    else
+        ok_out("")
+    end
+end
+
+export pure fn validate_optional_safe_text(field: Utf8<0, 128>, raw: Utf8<0, 8192>, max_len: Int64) -> ClaimFieldOutcome
+    let trimmed: Utf8<0, 8192> = raw.trim()
+    let n: UInt64 = trimmed.byte_len()
+    if n == 0u64 then
+        ok_out("")
+    else
+        if max_len < 0i64 || n > (max_len as UInt64) then
+            err_out("invalid_input", cat512(field, " exceeds maximum characters"))
+        else
+            if has_ctrl_byte(trimmed) then
+                err_out("invalid_input", cat512(field, " contains control character"))
+            else
+                ok_out(trimmed)
+            end
+        end
+    end
+end
+
+export pure fn normalize_digest_or_safe_text(field: Utf8<0, 128>, raw: Utf8<0, 8192>, max_len: Int64) -> ClaimFieldOutcome
+    let trimmed: Utf8<0, 8192> = raw.trim()
+    if trimmed.byte_len() == 0u64 then
+        ok_out("")
+    else
+        let as_sha: ClaimFieldOutcome = normalize_sha256(field, trimmed, false)
+        if as_sha.ok then
+            as_sha
+        else
+            validate_optional_safe_text(field, trimmed, max_len)
+        end
+    end
+end
+
+export pure fn validate_verdict(raw: Utf8<0, 1024>) -> ClaimFieldOutcome
+    let trimmed: Utf8<0, 1024> = raw.trim()
+    let n: UInt64 = trimmed.byte_len()
+    if n == 0u64 then
+        ok_out("")
+    else
+        let valid: Bool = (str_eq(trimmed, "reproduced") || str_eq(trimmed, "signed_mismatch") || str_eq(trimmed, "unverifiable") || str_eq(trimmed, "unavailable") || str_eq(trimmed, "inconclusive") || str_eq(trimmed, "stale") || str_eq(trimmed, "expired") || str_eq(trimmed, "revoked"))
+        if !valid then
+            err_out("invalid_input", cat512("unknown speculum verdict ", slice1024_to_512(trimmed)))
+        else
+            ok_out(slice1024_to_8192(trimmed))
+        end
+    end
+end
+
+pure fn slice1024_to_8192(s: Utf8<0, 1024>) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+export pure fn validate_time_flags(now_is_zero: Bool, expiry_is_zero: Bool) -> ClaimFieldOutcome
+    if now_is_zero then
+        err_out("invalid_time", "invalid timestamp")
+    else
+        if expiry_is_zero then
+            err_out("invalid_input", "expiry must be a non-zero timestamp")
+        else
+            ok_out("")
+        end
+    end
+end
+
+export pure fn resolve_ingest_confidence(has_override: Bool, override_val: Float64, verdict: Utf8<0, 64>) -> ConfidenceOutcome
+    if has_override then
+        let cv: ClaimFieldOutcome = validate_confidence(override_val)
+        if !cv.ok then
+            ConfidenceOutcome { ok: false, reason: cv.reason, message: cv.message, value: 0.0 }
+        else
+            ConfidenceOutcome { ok: true, reason: "", message: "", value: override_val }
+        end
+    else
+        let v: Float64 = match verdict
+            "reproduced" -> 0.95
+            "unavailable" -> 0.50
+            "inconclusive" -> 0.50
+            "stale" -> 0.50
+            _ -> 0.10
+        end
+        ConfidenceOutcome { ok: true, reason: "", message: "", value: v }
+    end
+end
+
+pure fn is_trim_punct(b: UInt8) -> Bool
+    b == 45u8 || b == 46u8 || b == 95u8 || b == 58u8
+end
+
+export pure fn sanitize_id_token(raw: Utf8<0, 1024>) -> Utf8<0, 1024>
+    let trimmed: Utf8<0, 1024> = raw.trim()
+    let n: UInt64 = trimmed.byte_len()
+    if n == 0u64 then
+        ""
+    else
+        let built: Utf8<0, 1024> = repeat max_iters 1025 with i: UInt64 = 0u64, acc: Utf8<0, 1024> = ""
+            if i >= n then
+                break acc
+            end
+            let ch: UInt8 = trimmed.byte_at(i).unwrap_or(0u8)
+            let is_alnum: Bool = is_alpha_num(ch)
+            let is_punct: Bool = ch == 46u8 || ch == 95u8 || ch == 45u8 || ch == 58u8
+            if acc.byte_len() == 0u64 && !is_alnum then
+                continue(i + 1u64, "")
+            else
+                let seg: Utf8<0, 1024> = if is_alnum || is_punct then slice1024(trimmed, i, i + 1u64) else "-" end
+                let jr: Result<Utf8<0, 1024>, Unit> = acc.concat(seg)
+                let nxt: Utf8<0, 1024> = match jr
+                    Ok(v) -> v
+                    Err(_) -> acc
+                end
+                continue(i + 1u64, nxt)
+            end
+        end
+        let bn: UInt64 = built.byte_len()
+        let start_idx: UInt64 = repeat max_iters 1025 with i: UInt64 = 0u64
+            if i >= bn then
+                break i
+            end
+            if !is_trim_punct(built.byte_at(i).unwrap_or(0u8)) then
+                break i
+            end
+            continue(i + 1u64)
+        end
+        let end_idx: UInt64 = repeat max_iters 1025 with j: UInt64 = bn
+            if j <= start_idx then
+                break start_idx
+            end
+            if !is_trim_punct(built.byte_at(j - 1u64).unwrap_or(0u8)) then
+                break j
+            end
+            continue(j - 1u64)
+        end
+        slice1024(built, start_idx, end_idx)
+    end
+end
+
+export pure fn derive_claim_prefix(artifact_name: Utf8<0, 1024>, capsule_sha: Utf8<0, 1024>, source_rev: Utf8<0, 1024>) -> Utf8<0, 128>
+    let t1: Utf8<0, 1024> = sanitize_id_token(artifact_name)
+    let t2: Utf8<0, 1024> = if t1.byte_len() > 0u64 then t1 else sanitize_id_token(capsule_sha) end
+    let base_full: Utf8<0, 1024> = if t2.byte_len() > 0u64 then t2 else sanitize_id_token(source_rev) end
+    if base_full.byte_len() == 0u64 then
+        "speculum"
+    else
+        let base_cap: Utf8<0, 1024> = if base_full.byte_len() > 32u64 then slice1024(base_full, 0u64, 32u64) else base_full end
+        let full: Utf8<0, 512> = cat512("speculum-", slice1024_to_512(base_cap))
+        slice512_to_128(full)
+    end
+end
+
+pure fn slice1024_to_512(s: Utf8<0, 1024>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn slice512_to_128(s: Utf8<0, 512>) -> Utf8<0, 128>
+    let r: Result<Utf8<0, 128>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+export pure fn plan_child_claim_id(prefix: Utf8<0, 512>, suffix: Utf8<0, 512>, hash_prefix12: Utf8<0, 32>, hash_full24: Utf8<0, 32>) -> ChildIDOutcome
+    let raw: Utf8<0, 512> = cat512(cat512(prefix, "/"), suffix)
+    let id_str: Utf8<0, 512> = if raw.byte_len() <= 128u64 then
+        raw
+    else
+        let pre_len: UInt64 = prefix.byte_len()
+        let suf_len: UInt64 = suffix.byte_len()
+        if 128u64 < 14u64 + suf_len then
+            cat512("s-", hash_full24)
+        else
+            let max_pre: UInt64 = 128u64 - 1u64 - suf_len - 13u64
+            let keep: UInt64 = if pre_len < max_pre then pre_len else max_pre end
+            let pre_r: Result<Utf8<0, 512>, Unit> = prefix.byte_slice(0u64, keep)
+            let pre_sub: Utf8<0, 512> = match pre_r
+                Ok(v) -> v
+                Err(_) -> ""
+            end
+            cat512(cat512(cat512(pre_sub, "-"), hash_prefix12), cat512("/", suffix))
+        end
+    end
+    let v_in: Result<Utf8<0, 8192>, Unit> = id_str.byte_slice(0u64, id_str.byte_len())
+    let id8192: Utf8<0, 8192> = match v_in
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+    let chk: ClaimFieldOutcome = validate_claim_id(id8192)
+    ChildIDOutcome {
+        direct_ok: raw.byte_len() <= 128u64,
+        ok: chk.ok,
+        reason: chk.reason,
+        message: chk.message,
+        id: id_str
+    }
+end
+
+export pure fn is_valid_nex_id(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 || n > 128u64 then
+        false
+    else
+        repeat max_iters 129 with i: UInt64 = 0u64
+            if i >= n then
+                break true
+            end
+            let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+            if b <= 32u8 || b == 127u8 then
+                break false
+            end
+            continue(i + 1u64)
+        end
+    end
+end
+
+export pure fn is_valid_packet_kind(k: Utf8<0, 128>) -> Bool
+    (str_eq(k, "work") || str_eq(k, "review") || str_eq(k, "audit") || str_eq(k, "artifact") || str_eq(k, "bundle") || str_eq(k, "repl_log") || str_eq(k, "transcript") || str_eq(k, "release") || str_eq(k, "audio"))
+end
+
+export pure fn validate_capsule_rel_path(p: Utf8<0, 1024>) -> ClaimFieldOutcome
+    let n: UInt64 = p.byte_len()
+    if n == 0u64 || p.contains("\\") || p.starts_with("/") then
+        err_out("tampered", cat512("unsafe capsule path ", slice1024_to_512(p)))
+    else
+        let has_nul: Bool = repeat max_iters 1025 with i: UInt64 = 0u64
+            if i >= n then
+                break false
+            end
+            if p.byte_at(i).unwrap_or(1u8) == 0u8 then
+                break true
+            end
+            continue(i + 1u64)
+        end
+        if has_nul then
+            err_out("tampered", "unsafe capsule path with NUL byte")
+        else
+            let seg_bad: Bool = repeat max_iters 1025 with i: UInt64 = 0u64, seg_start: UInt64 = 0u64
+                if i >= n then
+                    let seg: Utf8<0, 1024> = slice1024(p, seg_start, n)
+                    break (seg.byte_len() == 0u64 || str_eq(seg, ".") || str_eq(seg, ".."))
+                end
+                if p.byte_at(i).unwrap_or(0u8) == 47u8 then
+                    let seg: Utf8<0, 1024> = slice1024(p, seg_start, i)
+                    if seg.byte_len() == 0u64 || str_eq(seg, ".") || str_eq(seg, "..") then
+                        break true
+                    end
+                    continue(i + 1u64, i + 1u64)
+                end
+                continue(i + 1u64, seg_start + 0u64)
+            end
+            if seg_bad then
+                err_out("tampered", cat512("invalid capsule path segment in ", slice1024_to_512(p)))
+            else
+                ok_out("")
+            end
+        end
+    end
+end
+
+pure fn d2(s: Utf8<0, 128>, idx: UInt64) -> Int64
+    let a: UInt8 = s.byte_at(idx).unwrap_or(0u8)
+    let b: UInt8 = s.byte_at(idx + 1u64).unwrap_or(0u8)
+    if !is_digit(a) || !is_digit(b) then -1i64 else ((a - 48u8) as Int64) * 10i64 + ((b - 48u8) as Int64) end
+end
+
+export pure fn validate_canonical_utc(ts: Utf8<0, 128>) -> ClaimFieldOutcome
+    let n: UInt64 = ts.byte_len()
+    if n < 20u64 || n > 30u64 then
+        err_out("invalid_input", "timestamp must be UTC RFC3339Nano ending with Z")
+    else
+        let bad_delim: Bool = (ts.byte_at(4u64).unwrap_or(0u8) != 45u8 || ts.byte_at(7u64).unwrap_or(0u8) != 45u8 || ts.byte_at(10u64).unwrap_or(0u8) != 84u8 || ts.byte_at(13u64).unwrap_or(0u8) != 58u8 || ts.byte_at(16u64).unwrap_or(0u8) != 58u8 || ts.byte_at(n - 1u64).unwrap_or(0u8) != 90u8)
+        if bad_delim then
+            err_out("invalid_input", "timestamp must use canonical UTC RFC3339Nano")
+        else
+            let yhi: Int64 = d2(ts, 0u64)
+            let ylo: Int64 = d2(ts, 2u64)
+            let mo: Int64 = d2(ts, 5u64)
+            let dy: Int64 = d2(ts, 8u64)
+            let hr: Int64 = d2(ts, 11u64)
+            let mn: Int64 = d2(ts, 14u64)
+            let sc: Int64 = d2(ts, 17u64)
+            let yr: Int64 = if yhi < 0i64 || ylo < 0i64 then -1i64 else yhi * 100i64 + ylo end
+            let leap: Bool = yr >= 0i64 && ((yr % 4i64 == 0i64 && yr % 100i64 != 0i64) || yr % 400i64 == 0i64)
+            let dim: Int64 = if mo == 2i64 then (if leap then 29i64 else 28i64 end) else (if mo == 4i64 || mo == 6i64 || mo == 9i64 || mo == 11i64 then 30i64 else 31i64 end) end
+            let bad_cal: Bool = yr < 0i64 || mo < 1i64 || mo > 12i64 || dy < 1i64 || dy > dim || hr < 0i64 || hr > 23i64 || mn < 0i64 || mn > 59i64 || sc < 0i64 || sc > 59i64
+            if bad_cal then
+                err_out("invalid_input", "invalid UTC RFC3339 calendar/time component")
+            else
+                if n == 20u64 then
+                    ok_out(slice128_to_8192(ts))
+                else
+                    if ts.byte_at(19u64).unwrap_or(0u8) != 46u8 then
+                        err_out("invalid_input", "timestamp fractional seconds invalid")
+                    else
+                        let flen: UInt64 = n - 21u64
+                        if flen == 0u64 || flen > 9u64 then
+                            err_out("invalid_input", "timestamp fractional seconds out of range")
+                        else
+                            let last_digit: UInt8 = ts.byte_at(n - 2u64).unwrap_or(0u8)
+                            if last_digit == 48u8 then
+                                err_out("invalid_input", "timestamp must use canonical UTC RFC3339Nano without trailing zero")
+                            else
+                                let bad_frac: Bool = repeat max_iters 10 with j: UInt64 = 0u64
+                                    if j >= flen then
+                                        break false
+                                    end
+                                    if !is_digit(ts.byte_at(20u64 + j).unwrap_or(0u8)) then
+                                        break true
+                                    end
+                                    continue(j + 1u64)
+                                end
+                                if bad_frac then
+                                    err_out("invalid_input", "timestamp fractional seconds must be digits")
+                                else
+                                    ok_out(slice128_to_8192(ts))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+pure fn slice128_to_8192(s: Utf8<0, 128>) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+export pure fn claim_id_ok(id: Utf8<0, 8192>) -> Bool
+    validate_claim_id(id).ok
+end
+
+export pure fn sha256_normalized(raw: Utf8<0, 8192>, optional: Bool) -> Utf8<0, 8192>
+    normalize_sha256("evidence_sha256", raw, optional).normalized
+end
+
+export pure fn sha256_ok(raw: Utf8<0, 8192>, optional: Bool) -> Bool
+    normalize_sha256("evidence_sha256", raw, optional).ok
+end
+
+export pure fn confidence_ok(c: Float64) -> Bool
+    validate_confidence(c).ok
+end
+
+export pure fn verdict_normalized(raw: Utf8<0, 1024>) -> Utf8<0, 8192>
+    validate_verdict(raw).normalized
+end
+
+export pure fn verdict_ok(raw: Utf8<0, 1024>) -> Bool
+    validate_verdict(raw).ok
+end
+
+export pure fn ingest_conf_val(verdict: Utf8<0, 64>) -> Float64
+    resolve_ingest_confidence(false, 0.0, verdict).value
+end
+
+export pure fn capsule_rel_path_ok(p: Utf8<0, 1024>) -> Bool
+    validate_capsule_rel_path(p).ok
+end
+
+export pure fn canonical_utc_ok(ts: Utf8<0, 128>) -> Bool
+    validate_canonical_utc(ts).ok
+end
+
+export pure fn sha256_lower_norm_ok() -> Bool
+    str_eq(
+        sha256_normalized("0123456789ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef", false),
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    )
+end
+
+export pure fn confidence_presets_ok() -> Bool
+    (validate_confidence(0.95).ok && !validate_confidence(1.01).ok && resolve_ingest_confidence(false, 0.0, "reproduced").value == 0.95 && resolve_ingest_confidence(false, 0.0, "unavailable").value == 0.5)
+end
+
+export pure fn verdict_and_prefix_ok() -> Bool
+    (str_eq(verdict_normalized("  reproduced  "), "reproduced") && !verdict_ok("unknown") && str_eq(derive_claim_prefix("My App!!", "", ""), "speculum-My-App"))
+end
+
+export pure fn author_trim_invariant(raw: Utf8<0, 8192>) -> Bool
+    let out: ClaimFieldOutcome = validate_author(raw)
+    if out.ok then out.normalized.byte_len() > 0u64 else out.normalized.byte_len() == 0u64 end
+end
+

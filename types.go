@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
-	"strings"
 	"time"
+
+	"github.com/WillBeebe/vestigium/internal/fariclaims"
 )
 
 // SchemaVersion is the persisted JSON graph format version.
@@ -257,140 +257,104 @@ func DigestFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+func mapFariReasonErr(reason, msg string) error {
+	switch reason {
+	case "invalid_time":
+		return ErrInvalidTime
+	case "duplicate_claim":
+		return fmt.Errorf("%w: %s", ErrDuplicateClaim, msg)
+	case "claim_not_found":
+		return fmt.Errorf("%w: %s", ErrClaimNotFound, msg)
+	case "missing_reference":
+		return fmt.Errorf("%w: %s", ErrMissingReference, msg)
+	case "cycle":
+		return fmt.Errorf("%w: %s", ErrCycle, msg)
+	case "unsupported_schema":
+		return fmt.Errorf("%w: %s", ErrUnsupportedSchema, msg)
+	case "corrupt_graph":
+		return fmt.Errorf("%w: %s", ErrCorruptGraph, msg)
+	case "invalid_signature":
+		return fmt.Errorf("%w: %s", ErrInvalidSignature, msg)
+	case "expired":
+		return fmt.Errorf("%w: %s", ErrExpired, msg)
+	case "tampered":
+		return fmt.Errorf("%w: %s", ErrTamperedCapsule, msg)
+	default:
+		return fmt.Errorf("%w: %s", ErrInvalidInput, msg)
+	}
+}
+
+func evalClaimField(res fariclaims.ClaimFieldOutcome, callErr error) (string, error) {
+	if callErr != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidInput, callErr)
+	}
+	if !res.Ok {
+		return "", mapFariReasonErr(res.Reason, res.Message)
+	}
+	return res.Normalized, nil
+}
+
 // NormalizeSHA256 validates a 64-character hex SHA-256 digest and returns its
 // canonical lowercase representation.
 func NormalizeSHA256(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) != 64 {
-		return "", fmt.Errorf("%w: evidence_sha256 must be 64 hex characters, got %d", ErrInvalidInput, len(trimmed))
-	}
-	decoded, err := hex.DecodeString(trimmed)
-	if err != nil || len(decoded) != sha256.Size {
-		return "", fmt.Errorf("%w: evidence_sha256 must be valid hexadecimal", ErrInvalidInput)
-	}
-	return hex.EncodeToString(decoded), nil
+	res, err := fariclaims.TryNormalizeSha256("evidence_sha256", raw, false)
+	return evalClaimField(res, err)
 }
 
 func validateClaimID(id string) error {
-	if id == "" {
-		return fmt.Errorf("%w: claim id must not be empty", ErrInvalidInput)
-	}
-	if len(id) > 128 {
-		return fmt.Errorf("%w: claim id exceeds 128 characters", ErrInvalidInput)
-	}
-	for i := 0; i < len(id); i++ {
-		ch := id[i]
-		isAlphaNum := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
-		isPunct := ch == '.' || ch == '_' || ch == '-' || ch == ':' || ch == '/'
-		if i == 0 && !isAlphaNum {
-			return fmt.Errorf("%w: claim id %q must start with an ASCII letter or digit", ErrInvalidInput, id)
-		}
-		if !isAlphaNum && !isPunct {
-			return fmt.Errorf("%w: claim id %q contains invalid character %q", ErrInvalidInput, id, ch)
-		}
-	}
-	return nil
+	res, err := fariclaims.TryValidateClaimId(id)
+	_, outErr := evalClaimField(res, err)
+	return outErr
 }
 
 func validateAuthor(author string) (string, error) {
-	trimmed := strings.TrimSpace(author)
-	if trimmed == "" {
-		return "", fmt.Errorf("%w: author must not be empty", ErrInvalidInput)
-	}
-	if len(trimmed) > 256 {
-		return "", fmt.Errorf("%w: author exceeds 256 characters", ErrInvalidInput)
-	}
-	for _, r := range trimmed {
-		if r < 0x20 || r == 0x7f {
-			return "", fmt.Errorf("%w: author contains control character", ErrInvalidInput)
-		}
-	}
-	return trimmed, nil
+	res, err := fariclaims.TryValidateAuthor(author)
+	return evalClaimField(res, err)
 }
 
 func validateStatement(stmt string) (string, error) {
-	trimmed := strings.TrimSpace(stmt)
-	if len(trimmed) > 4096 {
-		return "", fmt.Errorf("%w: statement exceeds 4096 characters", ErrInvalidInput)
-	}
-	if strings.ContainsRune(trimmed, 0) {
-		return "", fmt.Errorf("%w: statement contains NUL byte", ErrInvalidInput)
-	}
-	return trimmed, nil
+	res, err := fariclaims.TryValidateStatement(stmt)
+	return evalClaimField(res, err)
 }
 
 func validateConfidence(c float64) error {
-	if math.IsNaN(c) || math.IsInf(c, 0) || c < 0.0 || c > 1.0 {
-		return fmt.Errorf("%w: confidence must be a finite number in [0, 1], got %v", ErrInvalidInput, c)
-	}
-	return nil
+	res, err := fariclaims.TryValidateConfidence(c)
+	_, outErr := evalClaimField(res, err)
+	return outErr
 }
 
 func validateExpiry(expiry time.Time) (time.Time, error) {
-	if expiry.IsZero() {
-		return time.Time{}, fmt.Errorf("%w: expiry must be a non-zero timestamp", ErrInvalidInput)
+	res, err := fariclaims.TryValidateTimeFlags(false, expiry.IsZero())
+	if _, outErr := evalClaimField(res, err); outErr != nil {
+		return time.Time{}, outErr
 	}
 	return expiry.UTC(), nil
 }
 
 func validateNow(now time.Time) (time.Time, error) {
-	if now.IsZero() {
-		return time.Time{}, ErrInvalidTime
+	res, err := fariclaims.TryValidateTimeFlags(now.IsZero(), false)
+	if _, outErr := evalClaimField(res, err); outErr != nil {
+		return time.Time{}, outErr
 	}
 	return now.UTC(), nil
 }
 
 func validateOptionalSHA256(field, raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	if len(trimmed) != 64 {
-		return "", fmt.Errorf("%w: %s must be 64 hex characters, got %d", ErrInvalidInput, field, len(trimmed))
-	}
-	decoded, err := hex.DecodeString(trimmed)
-	if err != nil || len(decoded) != sha256.Size {
-		return "", fmt.Errorf("%w: %s must be valid hexadecimal", ErrInvalidInput, field)
-	}
-	return hex.EncodeToString(decoded), nil
+	res, err := fariclaims.TryNormalizeSha256(field, raw, true)
+	return evalClaimField(res, err)
 }
 
 func validateOptionalSafeText(field, raw string, maxLen int) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	if len(trimmed) > maxLen {
-		return "", fmt.Errorf("%w: %s exceeds %d characters", ErrInvalidInput, field, maxLen)
-	}
-	for _, r := range trimmed {
-		if r < 0x20 || r == 0x7f {
-			return "", fmt.Errorf("%w: %s contains control character", ErrInvalidInput, field)
-		}
-	}
-	return trimmed, nil
+	res, err := fariclaims.TryValidateOptionalSafeText(field, raw, int64(maxLen))
+	return evalClaimField(res, err)
 }
 
 func normalizeDigestOrSafeText(field, raw string, maxLen int) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	if sha, err := NormalizeSHA256(trimmed); err == nil {
-		return sha, nil
-	}
-	return validateOptionalSafeText(field, trimmed, maxLen)
+	res, err := fariclaims.TryNormalizeDigestOrSafeText(field, raw, int64(maxLen))
+	return evalClaimField(res, err)
 }
 
 func validateVerdict(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	switch trimmed {
-	case "reproduced", "signed_mismatch", "unverifiable", "unavailable", "inconclusive", "stale", "expired", "revoked":
-		return trimmed, nil
-	default:
-		return "", fmt.Errorf("%w: unknown speculum verdict %q", ErrInvalidInput, raw)
-	}
+	res, err := fariclaims.TryValidateVerdict(raw)
+	return evalClaimField(res, err)
 }

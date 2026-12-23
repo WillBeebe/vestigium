@@ -1,0 +1,2129 @@
+fari 5
+
+export application farigraph
+
+profile
+    name "vestigium_graph_core"
+    max_loop_steps 4194304
+    max_alloc_bytes 67108864
+    max_call_depth 32
+    allow_float64 true
+    float_nan canonical
+    float_inf reject
+    float_rounding half_even
+end
+
+export record DepSnapRecord
+    dep_id: Utf8<0, 256>
+    revision: UInt64
+    evidence_sha256: Utf8<0, 128>
+end
+
+export record StaleReasonRecord
+    kind: Utf8<0, 64>
+    source_id: Utf8<0, 256>
+    via_id: Utf8<0, 256>
+    detail: Utf8<0, 1024>
+end
+
+export record ClaimRecord
+    id: Utf8<0, 8192>
+    statement: Utf8<0, 8192>
+    evidence_sha256: Utf8<0, 8192>
+    author: Utf8<0, 8192>
+    dependencies: Seq<Utf8<0, 256>, 0, 128>
+    dependency_snapshots: Seq<DepSnapRecord, 0, 128>
+    confidence: Float64
+    expiry_sec: Int64
+    expiry_nsec: Int64
+    expiry_zero: Bool
+    expiry_rfc3339: Utf8<0, 64>
+    revision: UInt64
+    created_sec: Int64
+    created_nsec: Int64
+    created_zero: Bool
+    created_rfc3339: Utf8<0, 64>
+    updated_sec: Int64
+    updated_nsec: Int64
+    updated_zero: Bool
+    stale: Bool
+    stale_reasons: Seq<StaleReasonRecord, 0, 128>
+    capsule_sha256: Utf8<0, 8192>
+    verdict: Utf8<0, 1024>
+    verification_method: Utf8<0, 8192>
+    revoked: Bool
+    revocation_ref: Utf8<0, 8192>
+    revocation_reason: Utf8<0, 8192>
+    revoked_sec: Int64
+    revoked_nsec: Int64
+    revoked_zero: Bool
+    component_kind: Utf8<0, 8192>
+    signer_id: Utf8<0, 8192>
+    signer_ed25519_sha256: Utf8<0, 8192>
+    source_revision: Utf8<0, 8192>
+    recipe_digest: Utf8<0, 8192>
+end
+
+export record ClaimInputRecord
+    id: Utf8<0, 8192>
+    statement: Utf8<0, 16384>
+    evidence_sha256: Utf8<0, 8192>
+    author: Utf8<0, 8192>
+    dependencies: Seq<Utf8<0, 256>, 0, 128>
+    confidence: Float64
+    expiry_sec: Int64
+    expiry_nsec: Int64
+    expiry_zero: Bool
+    expiry_rfc3339: Utf8<0, 64>
+    capsule_sha256: Utf8<0, 8192>
+    verdict: Utf8<0, 1024>
+    verification_method: Utf8<0, 8192>
+    revoked: Bool
+    revocation_ref: Utf8<0, 8192>
+    revocation_reason: Utf8<0, 8192>
+    revoked_sec: Int64
+    revoked_nsec: Int64
+    revoked_zero: Bool
+    component_kind: Utf8<0, 8192>
+    signer_id: Utf8<0, 8192>
+    signer_ed25519_sha256: Utf8<0, 8192>
+    source_revision: Utf8<0, 8192>
+    recipe_digest: Utf8<0, 8192>
+end
+
+export record ClaimRevisionRecord
+    id: Utf8<0, 8192>
+    has_statement: Bool
+    statement: Utf8<0, 16384>
+    has_evidence_sha256: Bool
+    evidence_sha256: Utf8<0, 8192>
+    has_author: Bool
+    author: Utf8<0, 8192>
+    has_dependencies: Bool
+    dependencies: Seq<Utf8<0, 256>, 0, 128>
+    has_confidence: Bool
+    confidence: Float64
+    has_expiry: Bool
+    expiry_sec: Int64
+    expiry_nsec: Int64
+    expiry_zero: Bool
+    expiry_rfc3339: Utf8<0, 64>
+    has_capsule_sha256: Bool
+    capsule_sha256: Utf8<0, 8192>
+    has_verdict: Bool
+    verdict: Utf8<0, 1024>
+    has_verification_method: Bool
+    verification_method: Utf8<0, 8192>
+    has_revoked: Bool
+    revoked: Bool
+    has_revocation_ref: Bool
+    revocation_ref: Utf8<0, 8192>
+    has_revocation_reason: Bool
+    revocation_reason: Utf8<0, 8192>
+    has_revoked_at: Bool
+    revoked_sec: Int64
+    revoked_nsec: Int64
+    revoked_zero: Bool
+    has_component_kind: Bool
+    component_kind: Utf8<0, 8192>
+    has_signer_id: Bool
+    signer_id: Utf8<0, 8192>
+    has_signer_ed25519_sha256: Bool
+    signer_ed25519_sha256: Utf8<0, 8192>
+    has_source_revision: Bool
+    source_revision: Utf8<0, 8192>
+    has_recipe_digest: Bool
+    recipe_digest: Utf8<0, 8192>
+end
+
+export record GraphStatusOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+end
+
+export record GraphMutateOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    claim: ClaimRecord
+    claims: Seq<ClaimRecord, 0, 512>
+    previous_revision: UInt64
+    previous_evidence: Utf8<0, 128>
+    invalidated_dependents: Seq<Utf8<0, 256>, 0, 512>
+end
+
+export record EvaluatedClaimRecord
+    claim_id: Utf8<0, 256>
+    depth: Int64
+    expired: Bool
+    revoked: Bool
+    stale: Bool
+    reasons: Seq<StaleReasonRecord, 0, 128>
+    blocking_dependencies: Seq<Utf8<0, 256>, 0, 128>
+end
+
+export record EvaluateGraphOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    stale_ordered: Seq<EvaluatedClaimRecord, 0, 512>
+    summary_ordered: Seq<EvaluatedClaimRecord, 0, 512>
+end
+
+export record EdgeRecord
+    from_id: Utf8<0, 256>
+    to_id: Utf8<0, 256>
+end
+
+export record ProvenanceNodeRecord
+    claim_id: Utf8<0, 256>
+    depth: Int64
+    expired: Bool
+    revoked: Bool
+    stale: Bool
+    reasons: Seq<StaleReasonRecord, 0, 128>
+    snapshot_revision: UInt64
+    snapshot_evidence_sha256: Utf8<0, 128>
+end
+
+export record ProvenanceOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    target: EvaluatedClaimRecord
+    direct_dependencies: Seq<Utf8<0, 256>, 0, 128>
+    direct_dependents: Seq<Utf8<0, 256>, 0, 512>
+    ancestors: Seq<ProvenanceNodeRecord, 0, 512>
+    dependents: Seq<Utf8<0, 256>, 0, 512>
+    edges: Seq<EdgeRecord, 0, 2048>
+end
+
+export record RevokeOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    target_kind: Utf8<0, 64>
+    target_value: Utf8<0, 256>
+    revoked_claims: Seq<Utf8<0, 256>, 0, 512>
+    invalidated_dependents: Seq<Utf8<0, 256>, 0, 512>
+    revocation_ref: Utf8<0, 256>
+    revocation_reason: Utf8<0, 1024>
+    claims: Seq<ClaimRecord, 0, 512>
+end
+
+export record ReproPlanItemRecord
+    priority: Int64
+    claim_id: Utf8<0, 256>
+    depth: Int64
+    expired: Bool
+    revoked: Bool
+    action: Utf8<0, 64>
+    reasons: Seq<StaleReasonRecord, 0, 128>
+    blocking_dependencies: Seq<Utf8<0, 256>, 0, 128>
+    triggering_inputs: Seq<Utf8<0, 256>, 0, 128>
+end
+
+export record ReproPlanOutcome
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    total_claims: Int64
+    affected_count: Int64
+    unaffected_claims: Seq<Utf8<0, 256>, 0, 512>
+    queue: Seq<ReproPlanItemRecord, 0, 512>
+end
+
+record ClaimEvalInternal
+    depth: Int64
+    expired: Bool
+    revoked: Bool
+    stale: Bool
+    reasons: Seq<StaleReasonRecord, 0, 128>
+    blocking_deps: Seq<Utf8<0, 256>, 0, 128>
+end
+
+record FieldCheck
+    ok: Bool
+    reason: Utf8<0, 64>
+    message: Utf8<0, 1024>
+    value: Utf8<0, 8192>
+end
+
+record DfsFrame
+    id: Utf8<0, 256>
+    dep_idx: UInt64
+end
+
+record OrderKey
+    depth: Int64
+    sec: Int64
+    nsec: Int64
+    zero: Bool
+    id: Utf8<0, 256>
+end
+
+pure fn id_state_m(m: Map<Utf8<0, 256>, UInt8, 512>) -> Map<Utf8<0, 256>, UInt8, 512>
+    m
+end
+
+pure fn id_u512(xs: Seq<Utf8<0, 256>, 0, 512>) -> Seq<Utf8<0, 256>, 0, 512>
+    xs
+end
+
+pure fn id_set256(s: Set<Utf8<0, 256>, 512>) -> Set<Utf8<0, 256>, 512>
+    s
+end
+
+pure fn cat1024(a: Utf8<0, 1024>, b: Utf8<0, 1024>) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn cat8192(a: Utf8<0, 8192>, b: Utf8<0, 8192>) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn slice8192(s: Utf8<0, 8192>, a: UInt64, b: UInt64) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = s.byte_slice(a, b)
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to256(s: Utf8<0, 8192>) -> Utf8<0, 256>
+    let r: Result<Utf8<0, 256>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to1024(s: Utf8<0, 8192>) -> Utf8<0, 1024>
+    let r: Result<Utf8<0, 1024>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to128(s: Utf8<0, 8192>) -> Utf8<0, 128>
+    let r: Result<Utf8<0, 128>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to8192_1024(s: Utf8<0, 1024>) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn to8192_256(s: Utf8<0, 256>) -> Utf8<0, 8192>
+    let r: Result<Utf8<0, 8192>, Unit> = s.byte_slice(0u64, s.byte_len())
+    match r
+        Ok(v) -> v
+        Err(_) -> ""
+    end
+end
+
+pure fn app_dfs(xs: Seq<DfsFrame, 0, 512>, f: DfsFrame) -> Seq<DfsFrame, 0, 512>
+    let r: Result<Seq<DfsFrame, 0, 512>, Unit> = xs.append(f)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn slice_dfs(xs: Seq<DfsFrame, 0, 512>, a: UInt64, b: UInt64) -> Seq<DfsFrame, 0, 512>
+    let r: Result<Seq<DfsFrame, 0, 512>, Unit> = xs.slice(a, b)
+    match r
+        Ok(v) -> v
+        Err(_) -> [; cap 512]
+    end
+end
+
+pure fn slice_path(xs: Seq<Utf8<0, 256>, 0, 512>, a: UInt64, b: UInt64) -> Seq<Utf8<0, 256>, 0, 512>
+    let r: Result<Seq<Utf8<0, 256>, 0, 512>, Unit> = xs.slice(a, b)
+    match r
+        Ok(v) -> v
+        Err(_) -> [; cap 512]
+    end
+end
+
+pure fn app_eval_rec(xs: Seq<EvaluatedClaimRecord, 0, 512>, e: EvaluatedClaimRecord) -> Seq<EvaluatedClaimRecord, 0, 512>
+    let r: Result<Seq<EvaluatedClaimRecord, 0, 512>, Unit> = xs.append(e)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_edge(xs: Seq<EdgeRecord, 0, 2048>, e: EdgeRecord) -> Seq<EdgeRecord, 0, 2048>
+    let r: Result<Seq<EdgeRecord, 0, 2048>, Unit> = xs.append(e)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_prov_node(xs: Seq<ProvenanceNodeRecord, 0, 512>, n: ProvenanceNodeRecord) -> Seq<ProvenanceNodeRecord, 0, 512>
+    let r: Result<Seq<ProvenanceNodeRecord, 0, 512>, Unit> = xs.append(n)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_repro_item(xs: Seq<ReproPlanItemRecord, 0, 512>, it: ReproPlanItemRecord) -> Seq<ReproPlanItemRecord, 0, 512>
+    let r: Result<Seq<ReproPlanItemRecord, 0, 512>, Unit> = xs.append(it)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn u64_str(n: UInt64) -> Utf8<0, 32>
+    if n == 0u64 then
+        "0"
+    else
+        repeat max_iters 24 with v: UInt64 = n, acc: Utf8<0, 32> = ""
+            if v == 0u64 then
+                break acc
+            end
+            let d: UInt64 = v % 10u64
+            let ch: Utf8<0, 4> = match d
+                0u64 -> "0"
+                1u64 -> "1"
+                2u64 -> "2"
+                3u64 -> "3"
+                4u64 -> "4"
+                5u64 -> "5"
+                6u64 -> "6"
+                7u64 -> "7"
+                8u64 -> "8"
+                _ -> "9"
+            end
+            let r: Result<Utf8<0, 32>, Unit> = ch.concat(acc)
+            let nxt: Utf8<0, 32> = match r
+                Ok(s) -> s
+                Err(_) -> acc
+            end
+            continue(v / 10u64, nxt)
+        end
+    end
+end
+
+pure fn cmp_str256(a: Utf8<0, 256>, b: Utf8<0, 256>) -> Int8
+    let la: UInt64 = a.byte_len()
+    let lb: UInt64 = b.byte_len()
+    let lim: UInt64 = if la < lb then la else lb end
+    repeat max_iters 257 with i: UInt64 = 0u64
+        if i >= lim then
+            break (if la < lb then -1i8 else if la > lb then 1i8 else 0i8 end end)
+        end
+        let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+        let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+        if ba != bb then
+            break (if ba < bb then -1i8 else 1i8 end)
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn cmp_str8192(a: Utf8<0, 8192>, b: Utf8<0, 8192>) -> Int8
+    cmp_str256(to256(a), to256(b))
+end
+
+pure fn cmp_claim_id(a: ClaimRecord, b: ClaimRecord) -> Int8
+    cmp_str8192(a.id, b.id)
+end
+
+pure fn cmp_order_key(a: OrderKey, b: OrderKey) -> Int8
+    if a.depth != b.depth then
+        if a.depth < b.depth then -1i8 else 1i8 end
+    else
+        if !ts_equal(a.sec, a.nsec, a.zero, b.sec, b.nsec, b.zero) then
+            if ts_before(a.sec, a.nsec, a.zero, b.sec, b.nsec, b.zero) then -1i8 else 1i8 end
+        else
+            cmp_str256(a.id, b.id)
+        end
+    end
+end
+
+pure fn cmp_depth_id(a: OrderKey, b: OrderKey) -> Int8
+    if a.depth != b.depth then
+        if a.depth < b.depth then -1i8 else 1i8 end
+    else
+        cmp_str256(a.id, b.id)
+    end
+end
+
+pure fn app_order_key(xs: Seq<OrderKey, 0, 512>, k: OrderKey) -> Seq<OrderKey, 0, 512>
+    let r: Result<Seq<OrderKey, 0, 512>, Unit> = xs.append(k)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn sort_by_depth_id(ids: Seq<Utf8<0, 256>, 0, 512>, depths: Map<Utf8<0, 256>, Int64, 512>) -> Seq<Utf8<0, 256>, 0, 512>
+    let keys: Seq<OrderKey, 0, 512> = fold ids init [; cap 512] max_steps 512 |acc, id|
+        fold_continue(app_order_key(acc, OrderKey { depth: depths.get(id).unwrap_or(0i64), sec: 0i64, nsec: 0i64, zero: true, id: id }))
+    end
+    let sorted: Seq<OrderKey, 0, 512> = keys.sort(cmp_depth_id)
+    fold sorted init [; cap 512] max_steps 512 |acc, k| fold_continue(app_u512(acc, k.id)) end
+end
+
+pure fn sort_by_priority(ids: Seq<Utf8<0, 256>, 0, 512>, cmap: Map<Utf8<0, 256>, ClaimRecord, 512>, depths: Map<Utf8<0, 256>, Int64, 512>) -> Seq<Utf8<0, 256>, 0, 512>
+    let keys: Seq<OrderKey, 0, 512> = fold ids init [; cap 512] max_steps 512 |acc, id|
+        let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+        fold_continue(app_order_key(acc, OrderKey { depth: depths.get(id).unwrap_or(0i64), sec: c.expiry_sec, nsec: c.expiry_nsec, zero: c.expiry_zero, id: id }))
+    end
+    let sorted: Seq<OrderKey, 0, 512> = keys.sort(cmp_order_key)
+    fold sorted init [; cap 512] max_steps 512 |acc, k| fold_continue(app_u512(acc, k.id)) end
+end
+
+pure fn sort_by_priority_evals(ids: Seq<Utf8<0, 256>, 0, 512>, cmap: Map<Utf8<0, 256>, ClaimRecord, 512>, em: Map<Utf8<0, 256>, ClaimEvalInternal, 512>) -> Seq<Utf8<0, 256>, 0, 512>
+    let keys: Seq<OrderKey, 0, 512> = fold ids init [; cap 512] max_steps 512 |acc, id|
+        let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+        let d: Int64 = em.get(id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] }).depth
+        fold_continue(app_order_key(acc, OrderKey { depth: d, sec: c.expiry_sec, nsec: c.expiry_nsec, zero: c.expiry_zero, id: id }))
+    end
+    let sorted: Seq<OrderKey, 0, 512> = keys.sort(cmp_order_key)
+    fold sorted init [; cap 512] max_steps 512 |acc, k| fold_continue(app_u512(acc, k.id)) end
+end
+
+pure fn sort_by_depth_evals(ids: Seq<Utf8<0, 256>, 0, 512>, em: Map<Utf8<0, 256>, ClaimEvalInternal, 512>) -> Seq<Utf8<0, 256>, 0, 512>
+    let keys: Seq<OrderKey, 0, 512> = fold ids init [; cap 512] max_steps 512 |acc, id|
+        let d: Int64 = em.get(id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] }).depth
+        fold_continue(app_order_key(acc, OrderKey { depth: d, sec: 0i64, nsec: 0i64, zero: true, id: id }))
+    end
+    let sorted: Seq<OrderKey, 0, 512> = keys.sort(cmp_depth_id)
+    fold sorted init [; cap 512] max_steps 512 |acc, k| fold_continue(app_u512(acc, k.id)) end
+end
+
+pure fn first_failed(xs: Seq<FieldCheck, 0, 16>) -> FieldCheck
+    fold xs init ok_fc("") max_steps 16 |acc, f|
+        if !f.ok then fold_break(f) else fold_continue(acc) end
+    end
+end
+
+pure fn chk2(a: FieldCheck, b: FieldCheck) -> FieldCheck
+    if !a.ok then a else b end
+end
+
+pure fn chk5(a: FieldCheck, b: FieldCheck, c: FieldCheck, d: FieldCheck, e: FieldCheck) -> FieldCheck
+    chk2(chk2(chk2(a, b), chk2(c, d)), e)
+end
+
+pure fn chk10(a: FieldCheck, b: FieldCheck, c: FieldCheck, d: FieldCheck, e: FieldCheck, f: FieldCheck, g: FieldCheck, h: FieldCheck, i: FieldCheck, j: FieldCheck) -> FieldCheck
+    chk2(chk5(a, b, c, d, e), chk5(f, g, h, i, j))
+end
+
+pure fn cmp_edge(a: EdgeRecord, b: EdgeRecord) -> Int8
+    let c: Int8 = cmp_str256(a.from_id, b.from_id)
+    if c != 0i8 then c else cmp_str256(a.to_id, b.to_id) end
+end
+
+pure fn cmp_reason(a: StaleReasonRecord, b: StaleReasonRecord) -> Int8
+    let ck: Int8 = cmp_str256(a.kind, b.kind)
+    if ck != 0i8 then
+        ck
+    else
+        let cs: Int8 = cmp_str256(a.source_id, b.source_id)
+        if cs != 0i8 then cs else cmp_str256(a.via_id, b.via_id) end
+    end
+end
+
+pure fn ts_before(s1: Int64, n1: Int64, z1: Bool, s2: Int64, n2: Int64, z2: Bool) -> Bool
+    let ef_s1: Int64 = if z1 then -62135596800i64 else s1 end
+    let ef_n1: Int64 = if z1 then 0i64 else n1 end
+    let ef_s2: Int64 = if z2 then -62135596800i64 else s2 end
+    let ef_n2: Int64 = if z2 then 0i64 else n2 end
+    (ef_s1 < ef_s2) || (ef_s1 == ef_s2 && ef_n1 < ef_n2)
+end
+
+pure fn ts_equal(s1: Int64, n1: Int64, z1: Bool, s2: Int64, n2: Int64, z2: Bool) -> Bool
+    if z1 && z2 then
+        true
+    else
+        if z1 || z2 then false else s1 == s2 && n1 == n2 end
+    end
+end
+
+pure fn cmp_priority_claims(a: ClaimRecord, depth_a: Int64, b: ClaimRecord, depth_b: Int64) -> Int8
+    if depth_a != depth_b then
+        if depth_a < depth_b then -1i8 else 1i8 end
+    else
+        if !ts_equal(a.expiry_sec, a.expiry_nsec, a.expiry_zero, b.expiry_sec, b.expiry_nsec, b.expiry_zero) then
+            if ts_before(a.expiry_sec, a.expiry_nsec, a.expiry_zero, b.expiry_sec, b.expiry_nsec, b.expiry_zero) then -1i8 else 1i8 end
+        else
+            cmp_str8192(a.id, b.id)
+        end
+    end
+end
+
+pure fn ok_fc(val: Utf8<0, 8192>) -> FieldCheck
+    FieldCheck { ok: true, reason: "", message: "", value: val }
+end
+
+pure fn err_fc(reason: Utf8<0, 64>, msg: Utf8<0, 1024>) -> FieldCheck
+    FieldCheck { ok: false, reason: reason, message: msg, value: "" }
+end
+
+pure fn is_alpha_num(b: UInt8) -> Bool
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8)
+end
+
+pure fn is_lhex(b: UInt8) -> Bool
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+end
+
+pure fn is_uhex(b: UInt8) -> Bool
+    b >= 65u8 && b <= 70u8
+end
+
+pure fn lower_ascii_byte(s: Utf8<0, 8192>, i: UInt64, b: UInt8) -> Utf8<0, 8192>
+    if b < 65u8 || b > 90u8 then
+        slice8192(s, i, i + 1u64)
+    else
+        match b
+            65u8 -> "a"
+            66u8 -> "b"
+            67u8 -> "c"
+            68u8 -> "d"
+            69u8 -> "e"
+            70u8 -> "f"
+            71u8 -> "g"
+            72u8 -> "h"
+            73u8 -> "i"
+            74u8 -> "j"
+            75u8 -> "k"
+            76u8 -> "l"
+            77u8 -> "m"
+            78u8 -> "n"
+            79u8 -> "o"
+            80u8 -> "p"
+            81u8 -> "q"
+            82u8 -> "r"
+            83u8 -> "s"
+            84u8 -> "t"
+            85u8 -> "u"
+            86u8 -> "v"
+            87u8 -> "w"
+            88u8 -> "x"
+            89u8 -> "y"
+            _ -> "z"
+        end
+    end
+end
+
+pure fn ascii_lower(s: Utf8<0, 8192>) -> Utf8<0, 8192>
+    let n: UInt64 = s.byte_len()
+    let res: (Bool, Utf8<0, 8192>) = repeat max_iters 8193 with i: UInt64 = 0u64, seen_up: Bool = false, acc: Utf8<0, 8192> = ""
+        if i >= n then
+            break (seen_up, acc)
+        end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        let is_up: Bool = b >= 65u8 && b <= 90u8
+        let next_seen: Bool = seen_up || is_up
+        let nxt: Utf8<0, 8192> = if !next_seen then
+            acc
+        else
+            let base: Utf8<0, 8192> = if !seen_up then slice8192(s, 0u64, i) else acc end
+            cat8192(base, lower_ascii_byte(s, i, b))
+        end
+        continue(i + 1u64, next_seen, nxt)
+    end
+    if res.0 then res.1 else s end
+end
+
+pure fn has_ctrl(s: Utf8<0, 8192>) -> Bool
+    let n: UInt64 = s.byte_len()
+    repeat max_iters 8193 with i: UInt64 = 0u64
+        if i >= n then
+            break false
+        end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        if b < 32u8 || b == 127u8 then
+            break true
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn norm_sha256(field: Utf8<0, 128>, raw: Utf8<0, 8192>, opt: Bool) -> FieldCheck
+    let t: Utf8<0, 8192> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if opt && n == 0u64 then
+        ok_fc("")
+    else
+        if n != 64u64 then
+            err_fc("invalid_input", cat1024(field, " must be 64 hex characters"))
+        else
+            let res: (Bool, Bool, Utf8<0, 8192>) = repeat max_iters 65 with i: UInt64 = 0u64, seen_up: Bool = false, acc: Utf8<0, 8192> = ""
+                if i >= 64u64 then
+                    break (true, seen_up, acc)
+                end
+                let b: UInt8 = t.byte_at(i).unwrap_or(0u8)
+                if !is_lhex(b) && !is_uhex(b) then
+                    break (false, false, "")
+                end
+                let next_seen: Bool = seen_up || is_uhex(b)
+                let nxt: Utf8<0, 8192> = if !next_seen then
+                    acc
+                else
+                    let base: Utf8<0, 8192> = if !seen_up then slice8192(t, 0u64, i) else acc end
+                    cat8192(base, lower_ascii_byte(t, i, b))
+                end
+                continue(i + 1u64, next_seen, nxt)
+            end
+            if !res.0 then
+                err_fc("invalid_input", cat1024(field, " must be valid hexadecimal"))
+            else
+                if res.1 then ok_fc(res.2) else ok_fc(t) end
+            end
+        end
+    end
+end
+
+pure fn chk_claim_id(id: Utf8<0, 8192>) -> FieldCheck
+    let n: UInt64 = id.byte_len()
+    if n == 0u64 then
+        err_fc("invalid_input", "claim id must not be empty")
+    else
+        if n > 128u64 then
+            err_fc("invalid_input", "claim id exceeds 128 characters")
+        else
+            let b0: UInt8 = id.byte_at(0u64).unwrap_or(0u8)
+            if !is_alpha_num(b0) then
+                err_fc("invalid_input", "claim id must start with an ASCII letter or digit")
+            else
+                repeat max_iters 129 with i: UInt64 = 1u64
+                    if i >= n then
+                        break ok_fc(id)
+                    end
+                    let ch: UInt8 = id.byte_at(i).unwrap_or(0u8)
+                    if !is_alpha_num(ch) && ch != 46u8 && ch != 95u8 && ch != 45u8 && ch != 58u8 && ch != 47u8 then
+                        break err_fc("invalid_input", "claim id contains invalid character")
+                    end
+                    continue(i + 1u64)
+                end
+            end
+        end
+    end
+end
+
+pure fn chk_author(raw: Utf8<0, 8192>) -> FieldCheck
+    let t: Utf8<0, 8192> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if n == 0u64 then
+        err_fc("invalid_input", "author must not be empty")
+    else
+        if n > 256u64 then
+            err_fc("invalid_input", "author exceeds 256 characters")
+        else
+            if has_ctrl(t) then err_fc("invalid_input", "author contains control character") else ok_fc(t) end
+        end
+    end
+end
+
+pure fn chk_stmt(raw: Utf8<0, 16384>) -> FieldCheck
+    let t: Utf8<0, 16384> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if n > 4096u64 then
+        err_fc("invalid_input", "statement exceeds 4096 characters")
+    else
+        let nul: Bool = repeat max_iters 4097 with i: UInt64 = 0u64
+            if i >= n then
+                break false
+            end
+            if t.byte_at(i).unwrap_or(1u8) == 0u8 then
+                break true
+            end
+            continue(i + 1u64)
+        end
+        if nul then
+            err_fc("invalid_input", "statement contains NUL byte")
+        else
+            let sr: Result<Utf8<0, 8192>, Unit> = t.byte_slice(0u64, n)
+            match sr
+                Ok(v) -> ok_fc(v)
+                Err(_) -> err_fc("invalid_input", "statement exceeds 4096 characters")
+            end
+        end
+    end
+end
+
+pure fn chk_safe_text(field: Utf8<0, 128>, raw: Utf8<0, 8192>, max_len: Int64) -> FieldCheck
+    let t: Utf8<0, 8192> = raw.trim()
+    let n: UInt64 = t.byte_len()
+    if n == 0u64 then
+        ok_fc("")
+    else
+        if max_len < 0i64 || n > (max_len as UInt64) then
+            err_fc("invalid_input", cat1024(field, " exceeds max characters"))
+        else
+            if has_ctrl(t) then err_fc("invalid_input", cat1024(field, " contains control character")) else ok_fc(t) end
+        end
+    end
+end
+
+pure fn norm_dig_or_text(field: Utf8<0, 128>, raw: Utf8<0, 8192>, max_len: Int64) -> FieldCheck
+    let t: Utf8<0, 8192> = raw.trim()
+    if t.byte_len() == 0u64 then
+        ok_fc("")
+    else
+        let s: FieldCheck = norm_sha256(field, t, false)
+        if s.ok then s else chk_safe_text(field, t, max_len) end
+    end
+end
+
+pure fn chk_verdict(raw: Utf8<0, 1024>) -> FieldCheck
+    let t: Utf8<0, 1024> = raw.trim()
+    if t.byte_len() == 0u64 then
+        ok_fc("")
+    else
+        let ok: Bool = (str_eq(t, "reproduced") || str_eq(t, "signed_mismatch") || str_eq(t, "unverifiable") || str_eq(t, "unavailable") || str_eq(t, "inconclusive") || str_eq(t, "stale") || str_eq(t, "expired") || str_eq(t, "revoked"))
+        if !ok then
+            err_fc("invalid_input", cat1024("unknown speculum verdict ", t))
+        else
+            let sr: Result<Utf8<0, 8192>, Unit> = t.byte_slice(0u64, t.byte_len())
+            match sr
+                Ok(v) -> ok_fc(v)
+                Err(_) -> ok_fc("")
+            end
+        end
+    end
+end
+
+pure fn chk_conf(c: Float64) -> FieldCheck
+    if is_nan(c) || is_inf(c) || c < 0.0 || c > 1.0 then
+        err_fc("invalid_input", "confidence must be a finite number in [0, 1]")
+    else
+        ok_fc("")
+    end
+end
+
+pure fn app_u256(xs: Seq<Utf8<0, 256>, 0, 128>, s: Utf8<0, 256>) -> Seq<Utf8<0, 256>, 0, 128>
+    let r: Result<Seq<Utf8<0, 256>, 0, 128>, Unit> = xs.append(s)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_u512(xs: Seq<Utf8<0, 256>, 0, 512>, s: Utf8<0, 256>) -> Seq<Utf8<0, 256>, 0, 512>
+    let r: Result<Seq<Utf8<0, 256>, 0, 512>, Unit> = xs.append(s)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_claim(xs: Seq<ClaimRecord, 0, 512>, c: ClaimRecord) -> Seq<ClaimRecord, 0, 512>
+    let r: Result<Seq<ClaimRecord, 0, 512>, Unit> = xs.append(c)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_snap(xs: Seq<DepSnapRecord, 0, 128>, s: DepSnapRecord) -> Seq<DepSnapRecord, 0, 128>
+    let r: Result<Seq<DepSnapRecord, 0, 128>, Unit> = xs.append(s)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn app_reason(xs: Seq<StaleReasonRecord, 0, 128>, s: StaleReasonRecord) -> Seq<StaleReasonRecord, 0, 128>
+    let r: Result<Seq<StaleReasonRecord, 0, 128>, Unit> = xs.append(s)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn set_add_u256(s: Set<Utf8<0, 256>, 512>, k: Utf8<0, 256>) -> Set<Utf8<0, 256>, 512>
+    let r: Result<Set<Utf8<0, 256>, 512>, Unit> = s.add(k)
+    match r
+        Ok(v) -> v
+        Err(_) -> s
+    end
+end
+
+pure fn map_put_claim(m: Map<Utf8<0, 256>, ClaimRecord, 512>, k: Utf8<0, 256>, v: ClaimRecord) -> Map<Utf8<0, 256>, ClaimRecord, 512>
+    let r: Result<Map<Utf8<0, 256>, ClaimRecord, 512>, Unit> = m.put(k, v)
+    match r
+        Ok(nm) -> nm
+        Err(_) -> m
+    end
+end
+
+pure fn map_put_u8(m: Map<Utf8<0, 256>, UInt8, 512>, k: Utf8<0, 256>, v: UInt8) -> Map<Utf8<0, 256>, UInt8, 512>
+    let r: Result<Map<Utf8<0, 256>, UInt8, 512>, Unit> = m.put(k, v)
+    match r
+        Ok(nm) -> nm
+        Err(_) -> m
+    end
+end
+
+pure fn map_put_i64(m: Map<Utf8<0, 256>, Int64, 512>, k: Utf8<0, 256>, v: Int64) -> Map<Utf8<0, 256>, Int64, 512>
+    let r: Result<Map<Utf8<0, 256>, Int64, 512>, Unit> = m.put(k, v)
+    match r
+        Ok(nm) -> nm
+        Err(_) -> m
+    end
+end
+
+pure fn map_put_eval(m: Map<Utf8<0, 256>, ClaimEvalInternal, 512>, k: Utf8<0, 256>, v: ClaimEvalInternal) -> Map<Utf8<0, 256>, ClaimEvalInternal, 512>
+    let r: Result<Map<Utf8<0, 256>, ClaimEvalInternal, 512>, Unit> = m.put(k, v)
+    match r
+        Ok(nm) -> nm
+        Err(_) -> m
+    end
+end
+
+pure fn map_put_deps(m: Map<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512>, k: Utf8<0, 256>, v: Seq<Utf8<0, 256>, 0, 512>) -> Map<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512>
+    let r: Result<Map<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512>, Unit> = m.put(k, v)
+    match r
+        Ok(nm) -> nm
+        Err(_) -> m
+    end
+end
+
+pure fn build_claim_map(claims: Seq<ClaimRecord, 0, 512>) -> Map<Utf8<0, 256>, ClaimRecord, 512>
+    fold claims init map_new<Utf8<0, 256>, ClaimRecord, 512>() max_steps 512 |m, c|
+        fold_continue(map_put_claim(m, to256(c.id), c))
+    end
+end
+
+pure fn empty_claim() -> ClaimRecord
+    ClaimRecord {
+        id: "", statement: "", evidence_sha256: "", author: "",
+        dependencies: [; cap 128], dependency_snapshots: [; cap 128],
+        confidence: 0.0, expiry_sec: 0i64, expiry_nsec: 0i64, expiry_zero: true, expiry_rfc3339: "",
+        revision: 0u64, created_sec: 0i64, created_nsec: 0i64, created_zero: true, created_rfc3339: "",
+        updated_sec: 0i64, updated_nsec: 0i64, updated_zero: true,
+        stale: false, stale_reasons: [; cap 128],
+        capsule_sha256: "", verdict: "", verification_method: "",
+        revoked: false, revocation_ref: "", revocation_reason: "",
+        revoked_sec: 0i64, revoked_nsec: 0i64, revoked_zero: true,
+        component_kind: "", signer_id: "", signer_ed25519_sha256: "",
+        source_revision: "", recipe_digest: ""
+    }
+end
+
+pure fn map_to_sorted_claims(m: Map<Utf8<0, 256>, ClaimRecord, 512>, sorted_ids: Seq<Utf8<0, 256>, 0, 512>) -> Seq<ClaimRecord, 0, 512>
+    fold sorted_ids init [; cap 512] max_steps 512 |acc, id|
+        match m.get(id)
+            Some(c) -> fold_continue(app_claim(acc, c))
+            None -> fold_continue(acc)
+        end
+    end
+end
+
+pure fn sorted_map_ids(m: Map<Utf8<0, 256>, ClaimRecord, 512>) -> Seq<Utf8<0, 256>, 0, 512>
+    let ks: Seq<Utf8<0, 256>, 0, 512> = m.keys()
+    ks.sort(cmp_str256)
+end
+
+pure fn validate_deps(claim_id: Utf8<0, 256>, raw_deps: Seq<Utf8<0, 256>, 0, 128>, cmap: Map<Utf8<0, 256>, ClaimRecord, 512>) -> (Bool, Utf8<0, 64>, Utf8<0, 1024>, Seq<Utf8<0, 256>, 0, 128>)
+    if raw_deps.len() == 0u64 then
+        (true, "", "", [; cap 128])
+    else
+        let res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Set<Utf8<0, 256>, 512>, Seq<Utf8<0, 256>, 0, 128>) = fold raw_deps init (true, "", "", set_new<Utf8<0, 256>, 512>(), [; cap 128]) max_steps 128 |acc, dep|
+            if !acc.0 then
+                fold_break(acc)
+            else
+                if dep.byte_len() == 0u64 then
+                    fold_break((false, "invalid_input", "dependency id must not be empty", acc.3, acc.4))
+                else
+                    if str_eq(dep, claim_id) then
+                        fold_break((false, "cycle", cat1024(cat1024("claim ", claim_id), " cannot depend on itself"), acc.3, acc.4))
+                    else
+                        if acc.3.has(dep) then
+                            fold_break((false, "invalid_input", cat1024("duplicate dependency ", dep), acc.3, acc.4))
+                        else
+                            if !cmap.has(dep) then
+                                fold_break((false, "missing_reference", cat1024(cat1024(cat1024("claim ", claim_id), " references unknown dependency "), dep), acc.3, acc.4))
+                            else
+                                fold_continue((true, "", "", set_add_u256(acc.3, dep), app_u256(acc.4, dep)))
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if !res.0 then
+            (false, res.1, res.2, [; cap 128])
+        else
+            (true, "", "", res.4.sort(cmp_str256))
+        end
+    end
+end
+
+pure fn snapshot_deps(deps: Seq<Utf8<0, 256>, 0, 128>, cmap: Map<Utf8<0, 256>, ClaimRecord, 512>) -> Seq<DepSnapRecord, 0, 128>
+    let sorted: Seq<Utf8<0, 256>, 0, 128> = deps.sort(cmp_str256)
+    fold sorted init [; cap 128] max_steps 128 |acc, dep_id|
+        match cmap.get(dep_id)
+            Some(dep) -> fold_continue(app_snap(acc, DepSnapRecord { dep_id: dep_id, revision: dep.revision, evidence_sha256: to128(dep.evidence_sha256) }))
+            None -> fold_continue(acc)
+        end
+    end
+end
+
+pure fn find_snap(snaps: Seq<DepSnapRecord, 0, 128>, dep_id: Utf8<0, 256>) -> Option<DepSnapRecord>
+    fold snaps init None<DepSnapRecord> max_steps 128 |acc, s|
+        if str_eq(s.dep_id, dep_id) then fold_break(Some(s)) else fold_continue(acc) end
+    end
+end
+
+pure fn stack_find_pos(path: Seq<Utf8<0, 256>, 0, 512>, target: Utf8<0, 256>) -> UInt64
+    let n: UInt64 = path.len()
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= n then
+            break n
+        end
+        let cur: Utf8<0, 256> = path.get(i).unwrap_or("")
+        if str_eq(cur, target) then
+            break i
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn format_cycle_msg(path: Seq<Utf8<0, 256>, 0, 512>, dep: Utf8<0, 256>) -> Utf8<0, 1024>
+    let start: UInt64 = stack_find_pos(path, dep)
+    let sub: Seq<Utf8<0, 256>, 0, 512> = app_u512(slice_path(path, start, path.len()), dep)
+    let jr: Result<Utf8<0, 1024>, Unit> = str_join(sub, " -> ")
+    match jr
+        Ok(s) -> s
+        Err(_) -> cat1024(dep, "")
+    end
+end
+
+pure fn detect_cycle(cmap: Map<Utf8<0, 256>, ClaimRecord, 512>) -> GraphStatusOutcome
+    let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+    let res: (Bool, Utf8<0, 1024>, Map<Utf8<0, 256>, UInt8, 512>) = fold ids init (true, "", map_new<Utf8<0, 256>, UInt8, 512>()) max_steps 512 |outer, root_id|
+        if !outer.0 then
+            fold_break(outer)
+        else
+            let st0: UInt8 = outer.2.get(root_id).unwrap_or(0u8)
+            if st0 != 0u8 then
+                fold_continue(outer)
+            else
+                let init_stack: Seq<DfsFrame, 0, 512> = app_dfs([; cap 512], DfsFrame { id: root_id, dep_idx: 0u64 })
+                let dfs_res: (Bool, Utf8<0, 1024>, Map<Utf8<0, 256>, UInt8, 512>, Seq<DfsFrame, 0, 512>, Seq<Utf8<0, 256>, 0, 512>) = repeat max_iters 4096 with state_m: Map<Utf8<0, 256>, UInt8, 512> = map_put_u8(outer.2, root_id, 1u8), stk: Seq<DfsFrame, 0, 512> = init_stack, path: Seq<Utf8<0, 256>, 0, 512> = app_u512([; cap 512], root_id)
+                    if stk.len() == 0u64 then
+                        break (true, "", state_m, stk, path)
+                    end
+                    let top_idx: UInt64 = stk.len() - 1u64
+                    let top: DfsFrame = stk.get(top_idx).unwrap_or(DfsFrame { id: "", dep_idx: 0u64 })
+                    let c: ClaimRecord = cmap.get(top.id).unwrap_or(empty_claim())
+                    let sorted_deps: Seq<Utf8<0, 256>, 0, 128> = c.dependencies.sort(cmp_str256)
+                    if top.dep_idx >= sorted_deps.len() then
+                        let ns: Map<Utf8<0, 256>, UInt8, 512> = map_put_u8(state_m, top.id, 2u8)
+                        continue(ns, slice_dfs(stk, 0u64, top_idx), slice_path(path, 0u64, path.len() - 1u64))
+                    else
+                        let dep: Utf8<0, 256> = sorted_deps.get(top.dep_idx).unwrap_or("")
+                        let st_dep: UInt8 = state_m.get(dep).unwrap_or(0u8)
+                        if st_dep == 1u8 then
+                            break (false, format_cycle_msg(path, dep), state_m, stk, path)
+                        end
+                        let upd_stk: Seq<DfsFrame, 0, 512> = app_dfs(slice_dfs(stk, 0u64, top_idx), DfsFrame { id: top.id, dep_idx: top.dep_idx + 1u64 })
+                        if st_dep == 0u8 then
+                            continue(map_put_u8(state_m, dep, 1u8), app_dfs(upd_stk, DfsFrame { id: dep, dep_idx: 0u64 }), app_u512(path, dep))
+                        else
+                            continue(id_state_m(state_m), upd_stk, id_u512(path))
+                        end
+                    end
+                end
+                fold_continue((dfs_res.0, dfs_res.1, dfs_res.2))
+            end
+        end
+    end
+    if !res.0 then
+        GraphStatusOutcome { ok: false, reason: "cycle", message: res.1 }
+    else
+        GraphStatusOutcome { ok: true, reason: "", message: "" }
+    end
+end
+
+pure fn compute_depths(cmap: Map<Utf8<0, 256>, ClaimRecord, 512>) -> Map<Utf8<0, 256>, Int64, 512>
+    let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+    let prep: (Map<Utf8<0, 256>, Int64, 512>, Map<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512>, Seq<Utf8<0, 256>, 0, 512>, Map<Utf8<0, 256>, Int64, 512>) = fold ids init (map_new<Utf8<0, 256>, Int64, 512>(), map_new<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512>(), [; cap 512], map_new<Utf8<0, 256>, Int64, 512>()) max_steps 512 |acc, id|
+        let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+        let deg: Int64 = c.dependencies.len() as Int64
+        let indeg1: Map<Utf8<0, 256>, Int64, 512> = map_put_i64(acc.0, id, deg)
+        let dep1: Map<Utf8<0, 256>, Int64, 512> = map_put_i64(acc.3, id, 0i64)
+        let q1: Seq<Utf8<0, 256>, 0, 512> = if deg == 0i64 then app_u512(acc.2, id) else acc.2 end
+        let rev1: Map<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512> = fold c.dependencies init acc.1 max_steps 128 |rm, dep|
+            let cur_list: Seq<Utf8<0, 256>, 0, 512> = rm.get(dep).unwrap_or([; cap 512])
+            map_put_deps(rm, dep, app_u512(cur_list, id))
+        end
+        fold_continue((indeg1, rev1, q1, dep1))
+    end
+    let kahn: (Map<Utf8<0, 256>, Int64, 512>, Map<Utf8<0, 256>, Int64, 512>, Seq<Utf8<0, 256>, 0, 512>, UInt64) = repeat max_iters 513 with indeg: Map<Utf8<0, 256>, Int64, 512> = prep.0, depths: Map<Utf8<0, 256>, Int64, 512> = prep.3, queue: Seq<Utf8<0, 256>, 0, 512> = prep.2, qi: UInt64 = 0u64
+        if qi >= queue.len() then
+            break (indeg, depths, queue, qi)
+        end
+        let u: Utf8<0, 256> = queue.get(qi).unwrap_or("")
+        let du: Int64 = depths.get(u).unwrap_or(0i64)
+        let kids: Seq<Utf8<0, 256>, 0, 512> = prep.1.get(u).unwrap_or([; cap 512])
+        let inner: (Map<Utf8<0, 256>, Int64, 512>, Map<Utf8<0, 256>, Int64, 512>, Seq<Utf8<0, 256>, 0, 512>) = fold kids init (indeg, depths, queue) max_steps 512 |ka, v|
+            let old_dv: Int64 = ka.1.get(v).unwrap_or(0i64)
+            let new_dv: Int64 = if du + 1i64 > old_dv then du + 1i64 else old_dv end
+            let next_deg: Int64 = ka.0.get(v).unwrap_or(0i64) - 1i64
+            let nq: Seq<Utf8<0, 256>, 0, 512> = if next_deg == 0i64 then app_u512(ka.2, v) else ka.2 end
+            fold_continue((map_put_i64(ka.0, v, next_deg), map_put_i64(ka.1, v, new_dv), nq))
+        end
+        continue(inner.0, inner.1, inner.2, qi + 1u64)
+    end
+    kahn.1
+end
+
+pure fn topo_order(cmap: Map<Utf8<0, 256>, ClaimRecord, 512>, depths: Map<Utf8<0, 256>, Int64, 512>) -> Seq<Utf8<0, 256>, 0, 512>
+    sort_by_depth_id(sorted_map_ids(cmap), depths)
+end
+
+pure fn direct_dependents(cmap: Map<Utf8<0, 256>, ClaimRecord, 512>, target_id: Utf8<0, 256>) -> Seq<Utf8<0, 256>, 0, 512>
+    let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+    fold ids init [; cap 512] max_steps 512 |acc, cid|
+        let c: ClaimRecord = cmap.get(cid).unwrap_or(empty_claim())
+        let has_dep: Bool = fold c.dependencies init false max_steps 128 |hit, d|
+            if hit || str_eq(d, target_id) then fold_break(true) else fold_continue(false) end
+        end
+        if has_dep then fold_continue(app_u512(acc, cid)) else fold_continue(acc) end
+    end
+end
+
+pure fn transitive_dependents(cmap: Map<Utf8<0, 256>, ClaimRecord, 512>, target_id: Utf8<0, 256>) -> Seq<Utf8<0, 256>, 0, 512>
+    let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+    let rev_adj: Map<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512> = fold ids init map_new<Utf8<0, 256>, Seq<Utf8<0, 256>, 0, 512>, 512>() max_steps 512 |rm, cid|
+        let c: ClaimRecord = cmap.get(cid).unwrap_or(empty_claim())
+        fold c.dependencies init rm max_steps 128 |m2, dep|
+            let cur: Seq<Utf8<0, 256>, 0, 512> = m2.get(dep).unwrap_or([; cap 512])
+            map_put_deps(m2, dep, app_u512(cur, cid))
+        end
+    end
+    let init_q: Seq<Utf8<0, 256>, 0, 512> = rev_adj.get(target_id).unwrap_or([; cap 512])
+    let init_v: Set<Utf8<0, 256>, 512> = fold init_q init set_new<Utf8<0, 256>, 512>() max_steps 512 |s, d|
+        fold_continue(set_add_u256(s, d))
+    end
+    let bfs: (Set<Utf8<0, 256>, 512>, Seq<Utf8<0, 256>, 0, 512>, UInt64) = repeat max_iters 513 with vis: Set<Utf8<0, 256>, 512> = init_v, q: Seq<Utf8<0, 256>, 0, 512> = init_q, qi: UInt64 = 0u64
+        if qi >= q.len() then
+            break (vis, q, qi)
+        end
+        let cur: Utf8<0, 256> = q.get(qi).unwrap_or("")
+        let nexts: Seq<Utf8<0, 256>, 0, 512> = rev_adj.get(cur).unwrap_or([; cap 512])
+        let step: (Set<Utf8<0, 256>, 512>, Seq<Utf8<0, 256>, 0, 512>) = fold nexts init (vis, q) max_steps 512 |acc, nxt|
+            if acc.0.has(nxt) then
+                fold_continue(acc)
+            else
+                fold_continue((set_add_u256(acc.0, nxt), app_u512(acc.1, nxt)))
+            end
+        end
+        continue(step.0, step.1, qi + 1u64)
+    end
+    bfs.0.items().sort(cmp_str256)
+end
+
+pure fn dedupe_sort_reasons(reasons: Seq<StaleReasonRecord, 0, 128>) -> Seq<StaleReasonRecord, 0, 128>
+    if reasons.len() == 0u64 then
+        [; cap 128]
+    else
+        let deduped: (Set<Utf8<0, 256>, 512>, Seq<StaleReasonRecord, 0, 128>) = fold reasons init (set_new<Utf8<0, 256>, 512>(), [; cap 128]) max_steps 128 |acc, r|
+            let key: Utf8<0, 256> = to256(cat8192(cat8192(r.kind, "|"), cat8192(r.source_id, cat8192("|", r.via_id))))
+            if acc.0.has(key) then
+                fold_continue(acc)
+            else
+                fold_continue((set_add_u256(acc.0, key), app_reason(acc.1, r)))
+            end
+        end
+        deduped.1.sort(cmp_reason)
+    end
+end
+
+pure fn self_lifecycle_reasons(c: ClaimRecord) -> Seq<StaleReasonRecord, 0, 128>
+    let cid: Utf8<0, 256> = to256(c.id)
+    if c.revoked || str_eq(c.verdict, "revoked") then
+        let d0: Utf8<0, 1024> = if c.revocation_reason.byte_len() > 0u64 then
+            cat1024(cat1024(cat1024("claim ", cid), " revoked: "), to1024(c.revocation_reason))
+        else
+            cat1024(cat1024("claim ", cid), " revoked")
+        end
+        let d1: Utf8<0, 1024> = if c.revocation_ref.byte_len() > 0u64 then
+            cat1024(d0, cat1024(cat1024(" (ref ", to1024(c.revocation_ref)), ")"))
+        else
+            d0
+        end
+        app_reason([; cap 128], StaleReasonRecord { kind: "revoked", source_id: cid, via_id: "", detail: d1 })
+    else
+        if c.verdict.byte_len() == 0u64 || str_eq(c.verdict, "reproduced") then
+            [; cap 128]
+        else
+            if str_eq(c.verdict, "signed_mismatch") then
+                app_reason([; cap 128], StaleReasonRecord {
+                    kind: "speculum_mismatch", source_id: cid, via_id: "",
+                    detail: cat1024(cat1024("claim ", cid), " speculum verdict is signed_mismatch")
+                })
+            else
+                if str_eq(c.verdict, "expired") then
+                    app_reason([; cap 128], StaleReasonRecord {
+                        kind: "expired", source_id: cid, via_id: "",
+                        detail: cat1024(cat1024("claim ", cid), " speculum verdict is expired")
+                    })
+                else
+                    app_reason([; cap 128], StaleReasonRecord {
+                        kind: "speculum_stale", source_id: cid, via_id: "",
+                        detail: cat1024(cat1024(cat1024("claim ", cid), " speculum verdict is "), to1024(c.verdict))
+                    })
+                end
+            end
+        end
+    end
+end
+
+pure fn propagate_upstream_reason(r: StaleReasonRecord, dep_id: Utf8<0, 256>) -> (StaleReasonRecord, Bool)
+    if str_eq(r.kind, "revoked") || str_eq(r.kind, "upstream_revoked") then
+        (StaleReasonRecord {
+            kind: "upstream_revoked", source_id: r.source_id, via_id: dep_id,
+            detail: cat1024(cat1024(cat1024("upstream claim ", r.source_id), " revoked (via "), cat1024(dep_id, ")"))
+        }, true)
+    else
+        if str_eq(r.kind, "expired") || str_eq(r.kind, "upstream_expired") then
+            (StaleReasonRecord {
+                kind: "upstream_expired", source_id: r.source_id, via_id: dep_id,
+                detail: cat1024(cat1024(cat1024("upstream claim ", r.source_id), " expired (via "), cat1024(dep_id, ")"))
+            }, false)
+        else
+            (StaleReasonRecord {
+                kind: "upstream_stale", source_id: r.source_id, via_id: dep_id,
+                detail: cat1024(cat1024(cat1024("upstream claim ", r.source_id), " changed (via "), cat1024(dep_id, ")"))
+            }, true)
+        end
+    end
+end
+
+pure fn recompute_revision_staleness(cmap_in: Map<Utf8<0, 256>, ClaimRecord, 512>) -> Map<Utf8<0, 256>, ClaimRecord, 512>
+    let cyc: GraphStatusOutcome = detect_cycle(cmap_in)
+    if !cyc.ok then
+        cmap_in
+    else
+        let depths: Map<Utf8<0, 256>, Int64, 512> = compute_depths(cmap_in)
+        let order: Seq<Utf8<0, 256>, 0, 512> = topo_order(cmap_in, depths)
+        fold order init cmap_in max_steps 512 |cmap, id|
+            let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+            let self_r: Seq<StaleReasonRecord, 0, 128> = self_lifecycle_reasons(c)
+            let dep_r: Seq<StaleReasonRecord, 0, 128> = fold c.dependencies init self_r max_steps 128 |racc, dep_id|
+                let dep: ClaimRecord = cmap.get(dep_id).unwrap_or(empty_claim())
+                let r1: Seq<StaleReasonRecord, 0, 128> = match find_snap(c.dependency_snapshots, dep_id)
+                    None -> app_reason(racc, StaleReasonRecord {
+                        kind: "upstream_revised", source_id: dep_id, via_id: dep_id,
+                        detail: cat1024(cat1024("upstream claim ", dep_id), " missing dependency snapshot")
+                    })
+                    Some(snap) -> if snap.revision != dep.revision || !str_eq(snap.evidence_sha256, dep.evidence_sha256) then
+                        app_reason(racc, StaleReasonRecord {
+                            kind: "upstream_revised", source_id: dep_id, via_id: dep_id,
+                            detail: cat1024(cat1024(cat1024("upstream claim ", dep_id), " revised from rev "), cat1024(u64_str(snap.revision), cat1024(" to rev ", u64_str(dep.revision))))
+                        })
+                    else
+                        racc
+                    end
+                end
+                if dep.stale then
+                    fold dep.stale_reasons init r1 max_steps 128 |r2, dr|
+                        let pr: (StaleReasonRecord, Bool) = propagate_upstream_reason(dr, dep_id)
+                        fold_continue(app_reason(r2, pr.0))
+                    end
+                else
+                    r1
+                end
+            end
+            let final_r: Seq<StaleReasonRecord, 0, 128> = dedupe_sort_reasons(dep_r)
+            let upd: ClaimRecord = ClaimRecord { ..c, stale: final_r.len() > 0u64, stale_reasons: final_r }
+            fold_continue(map_put_claim(cmap, id, upd))
+        end
+    end
+end
+
+pure fn evaluate_map_at(cmap: Map<Utf8<0, 256>, ClaimRecord, 512>, now_sec: Int64, now_nsec: Int64, now_zero: Bool) -> (Bool, Utf8<0, 64>, Utf8<0, 1024>, Map<Utf8<0, 256>, ClaimEvalInternal, 512>)
+    if now_zero then
+        (false, "invalid_time", "invalid timestamp", map_new<Utf8<0, 256>, ClaimEvalInternal, 512>())
+    else
+        let cyc: GraphStatusOutcome = detect_cycle(cmap)
+        if !cyc.ok then
+            (false, cyc.reason, cyc.message, map_new<Utf8<0, 256>, ClaimEvalInternal, 512>())
+        else
+            let depths: Map<Utf8<0, 256>, Int64, 512> = compute_depths(cmap)
+            let order: Seq<Utf8<0, 256>, 0, 512> = topo_order(cmap, depths)
+            let evals: Map<Utf8<0, 256>, ClaimEvalInternal, 512> = fold order init map_new<Utf8<0, 256>, ClaimEvalInternal, 512>() max_steps 512 |em, id|
+                let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+                let is_exp_time: Bool = !ts_before(now_sec, now_nsec, false, c.expiry_sec, c.expiry_nsec, c.expiry_zero)
+                let expired: Bool = is_exp_time || str_eq(c.verdict, "expired")
+                let revoked: Bool = c.revoked || str_eq(c.verdict, "revoked")
+                let r0: Seq<StaleReasonRecord, 0, 128> = if is_exp_time then
+                    app_reason([; cap 128], StaleReasonRecord {
+                        kind: "expired", source_id: id, via_id: "",
+                        detail: cat1024(cat1024(cat1024("claim ", id), " expired at "), c.expiry_rfc3339)
+                    })
+                else
+                    [; cap 128]
+                end
+                let self_r: Seq<StaleReasonRecord, 0, 128> = self_lifecycle_reasons(c)
+                let r_self_acc: (Seq<StaleReasonRecord, 0, 128>, Bool) = fold self_r init (r0, false) max_steps 128 |acc, sr|
+                    fold_continue((app_reason(acc.0, sr), acc.1 || !str_eq(sr.kind, "expired")))
+                end
+                let r_deps_acc: (Seq<StaleReasonRecord, 0, 128>, Bool, Seq<Utf8<0, 256>, 0, 128>) = fold c.dependencies init (r_self_acc.0, r_self_acc.1, [; cap 128]) max_steps 128 |acc, dep_id|
+                    let dep: ClaimRecord = cmap.get(dep_id).unwrap_or(empty_claim())
+                    let dep_ev: ClaimEvalInternal = em.get(dep_id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] })
+                    let after_snap: (Seq<StaleReasonRecord, 0, 128>, Bool) = match find_snap(c.dependency_snapshots, dep_id)
+                        None -> (app_reason(acc.0, StaleReasonRecord {
+                            kind: "upstream_revised", source_id: dep_id, via_id: dep_id,
+                            detail: cat1024(cat1024("upstream claim ", dep_id), " missing dependency snapshot")
+                        }), true)
+                        Some(snap) -> if snap.revision != dep.revision || !str_eq(snap.evidence_sha256, dep.evidence_sha256) then
+                            (app_reason(acc.0, StaleReasonRecord {
+                                kind: "upstream_revised", source_id: dep_id, via_id: dep_id,
+                                detail: cat1024(cat1024(cat1024("upstream claim ", dep_id), " revised from rev "), cat1024(u64_str(snap.revision), cat1024(" to rev ", u64_str(dep.revision))))
+                            }), true)
+                        else
+                            (acc.0, acc.1)
+                        end
+                    end
+                    if dep_ev.stale then
+                        let bl: Seq<Utf8<0, 256>, 0, 128> = app_u256(acc.2, dep_id)
+                        let prop: (Seq<StaleReasonRecord, 0, 128>, Bool) = fold dep_ev.reasons init after_snap max_steps 128 |pa, dr|
+                            let pr: (StaleReasonRecord, Bool) = propagate_upstream_reason(dr, dep_id)
+                            fold_continue((app_reason(pa.0, pr.0), pa.1 || pr.1))
+                        end
+                        fold_continue((prop.0, prop.1, bl))
+                    else
+                        fold_continue((after_snap.0, after_snap.1, acc.2))
+                    end
+                end
+                let final_raw: Seq<StaleReasonRecord, 0, 128> = if c.stale && !r_deps_acc.1 then
+                    if c.stale_reasons.len() > 0u64 then
+                        fold c.stale_reasons init r_deps_acc.0 max_steps 128 |ra, sr| fold_continue(app_reason(ra, sr)) end
+                    else
+                        app_reason(r_deps_acc.0, StaleReasonRecord {
+                            kind: "upstream_stale", source_id: id, via_id: "",
+                            detail: cat1024(cat1024("claim ", id), " marked stale in persisted graph")
+                        })
+                    end
+                else
+                    r_deps_acc.0
+                end
+                let final_reasons: Seq<StaleReasonRecord, 0, 128> = dedupe_sort_reasons(final_raw)
+                let ev: ClaimEvalInternal = ClaimEvalInternal {
+                    depth: depths.get(id).unwrap_or(0i64),
+                    expired: expired,
+                    revoked: revoked,
+                    stale: final_reasons.len() > 0u64,
+                    reasons: final_reasons,
+                    blocking_deps: r_deps_acc.2.sort(cmp_str256)
+                }
+                fold_continue(map_put_eval(em, id, ev))
+            end
+            (true, "", "", evals)
+        end
+    end
+end
+
+pure fn validate_extras(c: ClaimRecord) -> FieldCheck
+    chk10(
+        norm_sha256("capsule_sha256", c.capsule_sha256, true),
+        chk_verdict(c.verdict),
+        chk_safe_text("verification_method", c.verification_method, 64i64),
+        chk_safe_text("revocation_ref", c.revocation_ref, 256i64),
+        chk_safe_text("revocation_reason", c.revocation_reason, 1024i64),
+        chk_safe_text("component_kind", c.component_kind, 64i64),
+        norm_dig_or_text("signer_id", c.signer_id, 256i64),
+        norm_sha256("signer_ed25519_sha256", c.signer_ed25519_sha256, true),
+        norm_dig_or_text("source_revision", c.source_revision, 256i64),
+        norm_dig_or_text("recipe_digest", c.recipe_digest, 256i64)
+    )
+end
+
+pure fn gstatus_ok() -> GraphStatusOutcome
+    GraphStatusOutcome { ok: true, reason: "", message: "" }
+end
+
+pure fn gstatus_err(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> GraphStatusOutcome
+    GraphStatusOutcome { ok: false, reason: r, message: m }
+end
+
+export pure fn validate_graph(claims: Seq<ClaimRecord, 0, 512>) -> GraphStatusOutcome
+    let sorted_claims: Seq<ClaimRecord, 0, 512> = claims.sort(cmp_claim_id)
+    let prep: (GraphStatusOutcome, Map<Utf8<0, 256>, ClaimRecord, 512>) = fold sorted_claims init (gstatus_ok(), map_new<Utf8<0, 256>, ClaimRecord, 512>()) max_steps 512 |acc, c|
+        if !acc.0.ok then
+            fold_break(acc)
+        else
+            let id_chk: FieldCheck = chk_claim_id(c.id)
+            if !id_chk.ok then
+                fold_break((gstatus_err(id_chk.reason, id_chk.message), acc.1))
+            else
+                let id256: Utf8<0, 256> = to256(c.id)
+                if acc.1.has(id256) then
+                    fold_break((gstatus_err("corrupt_graph", cat1024("duplicate claim id ", id256)), acc.1))
+                else
+                    fold_continue((gstatus_ok(), map_put_claim(acc.1, id256, c)))
+                end
+            end
+        end
+    end
+    if !prep.0.ok then
+        prep.0
+    else
+        let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = prep.1
+        let check_each: GraphStatusOutcome = fold sorted_claims init gstatus_ok() max_steps 512 |acc, c|
+            if !acc.ok then
+                fold_break(acc)
+            else
+                let cid: Utf8<0, 256> = to256(c.id)
+                let scalar_chk: FieldCheck = chk10(
+                    chk_stmt(c.statement),
+                    norm_sha256("evidence_sha256", c.evidence_sha256, false),
+                    chk_author(c.author),
+                    chk_conf(c.confidence),
+                    if c.expiry_zero then err_fc("invalid_input", "expiry must be a non-zero timestamp") else ok_fc("") end,
+                    if c.revision == 0u64 then err_fc("invalid_input", cat1024(cat1024("claim ", cid), " revision must be >= 1")) else ok_fc("") end,
+                    if c.created_zero then err_fc("invalid_input", cat1024(cat1024("claim ", cid), " created_at must be a non-zero timestamp")) else ok_fc("") end,
+                    if c.updated_zero then err_fc("invalid_input", cat1024(cat1024("claim ", cid), " updated_at must be a non-zero timestamp")) else ok_fc("") end,
+                    if ts_before(c.updated_sec, c.updated_nsec, false, c.created_sec, c.created_nsec, false) then err_fc("invalid_input", cat1024(cat1024("claim ", cid), " updated_at precedes created_at")) else ok_fc("") end,
+                    validate_extras(c)
+                )
+                if !scalar_chk.ok then
+                    fold_break(gstatus_err(scalar_chk.reason, scalar_chk.message))
+                else
+                    let dep_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Seq<Utf8<0, 256>, 0, 128>) = validate_deps(cid, c.dependencies, cmap)
+                    if !dep_res.0 then
+                        fold_break(gstatus_err(dep_res.1, dep_res.2))
+                    else
+                        let dep_set_res: (GraphStatusOutcome, Set<Utf8<0, 256>, 512>) = fold dep_res.3 init (gstatus_ok(), set_new<Utf8<0, 256>, 512>()) max_steps 128 |da, dep|
+                            if !da.0.ok then
+                                fold_break(da)
+                            else
+                                let ds: Set<Utf8<0, 256>, 512> = set_add_u256(da.1, dep)
+                                match find_snap(c.dependency_snapshots, dep)
+                                    None -> fold_break((gstatus_err("corrupt_graph", cat1024(cat1024("claim ", cid), cat1024(" is missing dependency snapshot for ", dep))), ds))
+                                    Some(sn) -> if sn.revision == 0u64 then
+                                        fold_break((gstatus_err("corrupt_graph", cat1024(cat1024("claim ", cid), cat1024(" snapshot has revision 0 for ", dep))), ds))
+                                    else
+                                        let sn_sha: FieldCheck = norm_sha256("snapshot_sha256", sn.evidence_sha256, false)
+                                        if !sn_sha.ok then
+                                            fold_break((gstatus_err("corrupt_graph", cat1024(cat1024("claim ", cid), cat1024(" snapshot has invalid digest for ", dep))), ds))
+                                        else
+                                            fold_continue((gstatus_ok(), ds))
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        if !dep_set_res.0.ok then
+                            fold_break(dep_set_res.0)
+                        else
+                            let orphan_chk: GraphStatusOutcome = fold c.dependency_snapshots init gstatus_ok() max_steps 128 |oa, sn|
+                                if !oa.ok then
+                                    fold_break(oa)
+                                else
+                                    if !dep_set_res.1.has(sn.dep_id) then
+                                        fold_break(gstatus_err("corrupt_graph", cat1024(cat1024("claim ", cid), cat1024(" has snapshot for non-dependency ", sn.dep_id))))
+                                    else
+                                        fold_continue(gstatus_ok())
+                                    end
+                                end
+                            end
+                            if !orphan_chk.ok then fold_break(orphan_chk) else fold_continue(gstatus_ok()) end
+                        end
+                    end
+                end
+            end
+        end
+        if !check_each.ok then check_each else detect_cycle(cmap) end
+    end
+end
+
+pure fn mutate_err(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> GraphMutateOutcome
+    GraphMutateOutcome {
+        ok: false, reason: r, message: m,
+        claim: empty_claim(), claims: [; cap 512],
+        previous_revision: 0u64, previous_evidence: "", invalidated_dependents: [; cap 512]
+    }
+end
+
+export pure fn add_claim(claims: Seq<ClaimRecord, 0, 512>, inp: ClaimInputRecord, now_sec: Int64, now_nsec: Int64, now_zero: Bool, now_rfc: Utf8<0, 64>) -> GraphMutateOutcome
+    if now_zero then
+        mutate_err("invalid_time", "invalid now timestamp")
+    else
+        let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+        let id_chk: FieldCheck = chk_claim_id(inp.id)
+        let id256: Utf8<0, 256> = to256(inp.id)
+        if !id_chk.ok then
+            mutate_err(id_chk.reason, id_chk.message)
+        else
+            if cmap.has(id256) then
+                mutate_err("duplicate_claim", id256)
+            else
+                let st_chk: FieldCheck = chk_stmt(inp.statement)
+                let sha_chk: FieldCheck = norm_sha256("evidence_sha256", inp.evidence_sha256, false)
+                let au_chk: FieldCheck = chk_author(inp.author)
+                let cf_chk: FieldCheck = chk_conf(inp.confidence)
+                let base_err: FieldCheck = chk5(
+                    st_chk, sha_chk, au_chk, cf_chk,
+                    if inp.expiry_zero then err_fc("invalid_input", "expiry must be a non-zero timestamp") else ok_fc("") end
+                )
+                if !base_err.ok then
+                    mutate_err(base_err.reason, base_err.message)
+                else
+                    let dep_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Seq<Utf8<0, 256>, 0, 128>) = validate_deps(id256, inp.dependencies, cmap)
+                    if !dep_res.0 then
+                        mutate_err(dep_res.1, dep_res.2)
+                    else
+                        let cap_chk: FieldCheck = norm_sha256("capsule_sha256", inp.capsule_sha256, true)
+                        let ver_chk: FieldCheck = chk_verdict(inp.verdict)
+                        let met_chk: FieldCheck = chk_safe_text("verification_method", inp.verification_method, 64i64)
+                        let ref_chk: FieldCheck = chk_safe_text("revocation_ref", inp.revocation_ref, 256i64)
+                        let rsn_chk: FieldCheck = chk_safe_text("revocation_reason", inp.revocation_reason, 1024i64)
+                        let cmp_chk: FieldCheck = chk_safe_text("component_kind", inp.component_kind, 64i64)
+                        let sig_chk: FieldCheck = norm_dig_or_text("signer_id", inp.signer_id, 256i64)
+                        let sed_chk: FieldCheck = norm_sha256("signer_ed25519_sha256", inp.signer_ed25519_sha256, true)
+                        let src_chk: FieldCheck = norm_dig_or_text("source_revision", inp.source_revision, 256i64)
+                        let rec_chk: FieldCheck = norm_dig_or_text("recipe_digest", inp.recipe_digest, 256i64)
+                        let ext_err: FieldCheck = chk10(cap_chk, ver_chk, met_chk, ref_chk, rsn_chk, cmp_chk, sig_chk, sed_chk, src_chk, rec_chk)
+                        if !ext_err.ok then
+                            mutate_err(ext_err.reason, ext_err.message)
+                        else
+                            let revoked: Bool = inp.revoked || str_eq(ver_chk.value, "revoked")
+                            let rev_sec: Int64 = if !inp.revoked_zero then inp.revoked_sec else if revoked then now_sec else 0i64 end end
+                            let rev_nsec: Int64 = if !inp.revoked_zero then inp.revoked_nsec else if revoked then now_nsec else 0i64 end end
+                            let rev_zero: Bool = inp.revoked_zero && !revoked
+                            let snaps: Seq<DepSnapRecord, 0, 128> = snapshot_deps(dep_res.3, cmap)
+                            let new_c: ClaimRecord = ClaimRecord {
+                                id: inp.id,
+                                statement: st_chk.value,
+                                evidence_sha256: sha_chk.value,
+                                author: au_chk.value,
+                                dependencies: dep_res.3,
+                                dependency_snapshots: snaps,
+                                confidence: inp.confidence,
+                                expiry_sec: inp.expiry_sec,
+                                expiry_nsec: inp.expiry_nsec,
+                                expiry_zero: false,
+                                expiry_rfc3339: inp.expiry_rfc3339,
+                                revision: 1u64,
+                                created_sec: now_sec,
+                                created_nsec: now_nsec,
+                                created_zero: false,
+                                created_rfc3339: now_rfc,
+                                updated_sec: now_sec,
+                                updated_nsec: now_nsec,
+                                updated_zero: false,
+                                stale: false,
+                                stale_reasons: [; cap 128],
+                                capsule_sha256: cap_chk.value,
+                                verdict: to1024(ver_chk.value),
+                                verification_method: ascii_lower(met_chk.value),
+                                revoked: revoked,
+                                revocation_ref: ref_chk.value,
+                                revocation_reason: rsn_chk.value,
+                                revoked_sec: rev_sec,
+                                revoked_nsec: rev_nsec,
+                                revoked_zero: rev_zero,
+                                component_kind: ascii_lower(cmp_chk.value),
+                                signer_id: sig_chk.value,
+                                signer_ed25519_sha256: sed_chk.value,
+                                source_revision: src_chk.value,
+                                recipe_digest: rec_chk.value
+                            }
+                            let cmap1: Map<Utf8<0, 256>, ClaimRecord, 512> = map_put_claim(cmap, id256, new_c)
+                            let cyc: GraphStatusOutcome = detect_cycle(cmap1)
+                            if !cyc.ok then
+                                mutate_err(cyc.reason, cyc.message)
+                            else
+                                let cmap2: Map<Utf8<0, 256>, ClaimRecord, 512> = recompute_revision_staleness(cmap1)
+                                let out_claims: Seq<ClaimRecord, 0, 512> = map_to_sorted_claims(cmap2, sorted_map_ids(cmap2))
+                                let fin_c: ClaimRecord = cmap2.get(id256).unwrap_or(new_c)
+                                GraphMutateOutcome {
+                                    ok: true, reason: "", message: "",
+                                    claim: fin_c, claims: out_claims,
+                                    previous_revision: 0u64, previous_evidence: "",
+                                    invalidated_dependents: [; cap 512]
+                                }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn revise_claim(claims: Seq<ClaimRecord, 0, 512>, rev: ClaimRevisionRecord, now_sec: Int64, now_nsec: Int64, now_zero: Bool, now_rfc: Utf8<0, 64>) -> GraphMutateOutcome
+    if now_zero then
+        mutate_err("invalid_time", "invalid now timestamp")
+    else
+        let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+        let id256: Utf8<0, 256> = to256(rev.id)
+        match cmap.get(id256)
+            None -> mutate_err("claim_not_found", id256)
+            Some(ex) -> if !ex.created_zero && ts_before(now_sec, now_nsec, false, ex.created_sec, ex.created_nsec, false) then
+                mutate_err("invalid_input", cat1024(cat1024("revision timestamp precedes claim ", id256), " created_at"))
+            else
+                let st_c: FieldCheck = if rev.has_statement then chk_stmt(rev.statement) else ok_fc(ex.statement) end
+                let sh_c: FieldCheck = if rev.has_evidence_sha256 then norm_sha256("evidence_sha256", rev.evidence_sha256, false) else ok_fc(ex.evidence_sha256) end
+                let au_c: FieldCheck = if rev.has_author then chk_author(rev.author) else ok_fc(ex.author) end
+                let cf_c: FieldCheck = if rev.has_confidence then chk_conf(rev.confidence) else ok_fc("") end
+                let r_base_err: FieldCheck = chk5(
+                    st_c, sh_c, au_c, cf_c,
+                    if rev.has_expiry && rev.expiry_zero then err_fc("invalid_input", "expiry must be a non-zero timestamp") else ok_fc("") end
+                )
+                if !r_base_err.ok then
+                    mutate_err(r_base_err.reason, r_base_err.message)
+                else
+                    let dep_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Seq<Utf8<0, 256>, 0, 128>) = if rev.has_dependencies then validate_deps(id256, rev.dependencies, cmap) else (true, "", "", ex.dependencies) end
+                    if !dep_res.0 then
+                        mutate_err(dep_res.1, dep_res.2)
+                    else
+                        let cap_c: FieldCheck = if rev.has_capsule_sha256 then norm_sha256("capsule_sha256", rev.capsule_sha256, true) else ok_fc(ex.capsule_sha256) end
+                        let ver_c: FieldCheck = if rev.has_verdict then chk_verdict(rev.verdict) else ok_fc(ex.verdict) end
+                        let met_c: FieldCheck = if rev.has_verification_method then chk_safe_text("verification_method", rev.verification_method, 64i64) else ok_fc(ex.verification_method) end
+                        let ref_c: FieldCheck = if rev.has_revocation_ref then chk_safe_text("revocation_ref", rev.revocation_ref, 256i64) else ok_fc(ex.revocation_ref) end
+                        let rsn_c: FieldCheck = if rev.has_revocation_reason then chk_safe_text("revocation_reason", rev.revocation_reason, 1024i64) else ok_fc(ex.revocation_reason) end
+                        let cmp_c: FieldCheck = if rev.has_component_kind then chk_safe_text("component_kind", rev.component_kind, 64i64) else ok_fc(ex.component_kind) end
+                        let sig_c: FieldCheck = if rev.has_signer_id then norm_dig_or_text("signer_id", rev.signer_id, 256i64) else ok_fc(ex.signer_id) end
+                        let sed_c: FieldCheck = if rev.has_signer_ed25519_sha256 then norm_sha256("signer_ed25519_sha256", rev.signer_ed25519_sha256, true) else ok_fc(ex.signer_ed25519_sha256) end
+                        let src_c: FieldCheck = if rev.has_source_revision then norm_dig_or_text("source_revision", rev.source_revision, 256i64) else ok_fc(ex.source_revision) end
+                        let rec_c: FieldCheck = if rev.has_recipe_digest then norm_dig_or_text("recipe_digest", rev.recipe_digest, 256i64) else ok_fc(ex.recipe_digest) end
+                        let r_ext_err: FieldCheck = chk10(cap_c, ver_c, met_c, ref_c, rsn_c, cmp_c, sig_c, sed_c, src_c, rec_c)
+                        if !r_ext_err.ok then
+                            mutate_err(r_ext_err.reason, r_ext_err.message)
+                        else
+                            let fin_ver: Utf8<0, 1024> = to1024(ver_c.value)
+                            let base_revoked: Bool = if rev.has_revoked then rev.revoked else (if str_eq(fin_ver, "revoked") && !ex.revoked then true else ex.revoked end) end
+                            let clear_rev: Bool = rev.has_revoked && !rev.revoked
+                            let fin_ref: Utf8<0, 8192> = if clear_rev then "" else ref_c.value end
+                            let fin_rsn: Utf8<0, 8192> = if clear_rev then "" else rsn_c.value end
+                            let auto_rev_sec: Int64 = if clear_rev then 0i64 else if base_revoked && ex.revoked_zero then now_sec else ex.revoked_sec end end
+                            let auto_rev_nsec: Int64 = if clear_rev then 0i64 else if base_revoked && ex.revoked_zero then now_nsec else ex.revoked_nsec end end
+                            let auto_rev_zero: Bool = if clear_rev then true else (if base_revoked && ex.revoked_zero then false else ex.revoked_zero end) end
+                            let fin_rev_sec: Int64 = if rev.has_revoked_at then (if rev.revoked_zero then 0i64 else rev.revoked_sec end) else auto_rev_sec end
+                            let fin_rev_nsec: Int64 = if rev.has_revoked_at then (if rev.revoked_zero then 0i64 else rev.revoked_nsec end) else auto_rev_nsec end
+                            let fin_rev_zero: Bool = if rev.has_revoked_at then rev.revoked_zero else auto_rev_zero end
+                            let cand: ClaimRecord = ClaimRecord {
+                                id: ex.id,
+                                statement: st_c.value,
+                                evidence_sha256: sh_c.value,
+                                author: au_c.value,
+                                dependencies: dep_res.3,
+                                dependency_snapshots: snapshot_deps(dep_res.3, cmap),
+                                confidence: if rev.has_confidence then rev.confidence else ex.confidence end,
+                                expiry_sec: if rev.has_expiry then rev.expiry_sec else ex.expiry_sec end,
+                                expiry_nsec: if rev.has_expiry then rev.expiry_nsec else ex.expiry_nsec end,
+                                expiry_zero: if rev.has_expiry then false else ex.expiry_zero end,
+                                expiry_rfc3339: if rev.has_expiry then rev.expiry_rfc3339 else ex.expiry_rfc3339 end,
+                                revision: ex.revision + 1u64,
+                                created_sec: if ex.created_zero then 0i64 else ex.created_sec end,
+                                created_nsec: if ex.created_zero then 0i64 else ex.created_nsec end,
+                                created_zero: ex.created_zero,
+                                created_rfc3339: ex.created_rfc3339,
+                                updated_sec: now_sec,
+                                updated_nsec: now_nsec,
+                                updated_zero: false,
+                                stale: false,
+                                stale_reasons: [; cap 128],
+                                capsule_sha256: cap_c.value,
+                                verdict: fin_ver,
+                                verification_method: if rev.has_verification_method then ascii_lower(met_c.value) else ex.verification_method end,
+                                revoked: base_revoked,
+                                revocation_ref: fin_ref,
+                                revocation_reason: fin_rsn,
+                                revoked_sec: fin_rev_sec,
+                                revoked_nsec: fin_rev_nsec,
+                                revoked_zero: fin_rev_zero,
+                                component_kind: if rev.has_component_kind then ascii_lower(cmp_c.value) else ex.component_kind end,
+                                signer_id: sig_c.value,
+                                signer_ed25519_sha256: sed_c.value,
+                                source_revision: src_c.value,
+                                recipe_digest: rec_c.value
+                            }
+                            let cmap1: Map<Utf8<0, 256>, ClaimRecord, 512> = map_put_claim(cmap, id256, cand)
+                            let cyc: GraphStatusOutcome = detect_cycle(cmap1)
+                            if !cyc.ok then
+                                mutate_err(cyc.reason, cyc.message)
+                            else
+                                let cmap2: Map<Utf8<0, 256>, ClaimRecord, 512> = recompute_revision_staleness(cmap1)
+                                let depths: Map<Utf8<0, 256>, Int64, 512> = compute_depths(cmap2)
+                                let sorted_deps: Seq<Utf8<0, 256>, 0, 512> = sort_by_priority(transitive_dependents(cmap2, id256), cmap2, depths)
+                                let out_claims: Seq<ClaimRecord, 0, 512> = map_to_sorted_claims(cmap2, sorted_map_ids(cmap2))
+                                let fin_c: ClaimRecord = cmap2.get(id256).unwrap_or(cand)
+                                GraphMutateOutcome {
+                                    ok: true, reason: "", message: "",
+                                    claim: fin_c, claims: out_claims,
+                                    previous_revision: ex.revision, previous_evidence: to128(ex.evidence_sha256),
+                                    invalidated_dependents: sorted_deps
+                                }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn evaluate_at(claims: Seq<ClaimRecord, 0, 512>, now_sec: Int64, now_nsec: Int64, now_zero: Bool) -> EvaluateGraphOutcome
+    let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+    let ev_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Map<Utf8<0, 256>, ClaimEvalInternal, 512>) = evaluate_map_at(cmap, now_sec, now_nsec, now_zero)
+    if !ev_res.0 then
+        EvaluateGraphOutcome { ok: false, reason: ev_res.1, message: ev_res.2, stale_ordered: [; cap 512], summary_ordered: [; cap 512] }
+    else
+        let em: Map<Utf8<0, 256>, ClaimEvalInternal, 512> = ev_res.3
+        let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+        let acc0: (Seq<EvaluatedClaimRecord, 0, 512>, Seq<Utf8<0, 256>, 0, 512>) = fold ids init ([; cap 512], [; cap 512]) max_steps 512 |acc, id|
+            let ev: ClaimEvalInternal = em.get(id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] })
+            let rec: EvaluatedClaimRecord = EvaluatedClaimRecord {
+                claim_id: id, depth: ev.depth, expired: ev.expired, revoked: ev.revoked, stale: ev.stale,
+                reasons: ev.reasons, blocking_dependencies: ev.blocking_deps
+            }
+            let st1: Seq<Utf8<0, 256>, 0, 512> = if ev.stale then app_u512(acc.1, id) else acc.1 end
+            fold_continue((app_eval_rec(acc.0, rec), st1))
+        end
+        let stale_ids: Seq<Utf8<0, 256>, 0, 512> = sort_by_priority_evals(acc0.1, cmap, em)
+        let stale_recs: Seq<EvaluatedClaimRecord, 0, 512> = fold stale_ids init [; cap 512] max_steps 512 |acc, id|
+            let ev: ClaimEvalInternal = em.get(id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] })
+            let rec: EvaluatedClaimRecord = EvaluatedClaimRecord {
+                claim_id: id, depth: ev.depth, expired: ev.expired, revoked: ev.revoked, stale: ev.stale,
+                reasons: ev.reasons, blocking_dependencies: ev.blocking_deps
+            }
+            fold_continue(app_eval_rec(acc, rec))
+        end
+        EvaluateGraphOutcome { ok: true, reason: "", message: "", stale_ordered: stale_recs, summary_ordered: acc0.0 }
+    end
+end
+
+pure fn empty_eval() -> EvaluatedClaimRecord
+    EvaluatedClaimRecord { claim_id: "", depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_dependencies: [; cap 128] }
+end
+
+export pure fn compute_provenance(claims: Seq<ClaimRecord, 0, 512>, target_id: Utf8<0, 256>, now_sec: Int64, now_nsec: Int64, now_zero: Bool) -> ProvenanceOutcome
+    if now_zero then
+        ProvenanceOutcome { ok: false, reason: "invalid_time", message: "invalid timestamp", target: empty_eval(), direct_dependencies: [; cap 128], direct_dependents: [; cap 512], ancestors: [; cap 512], dependents: [; cap 512], edges: [; cap 2048] }
+    else
+        let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+        match cmap.get(target_id)
+            None -> ProvenanceOutcome { ok: false, reason: "claim_not_found", message: target_id, target: empty_eval(), direct_dependencies: [; cap 128], direct_dependents: [; cap 512], ancestors: [; cap 512], dependents: [; cap 512], edges: [; cap 2048] }
+            Some(target) ->
+                let ev_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Map<Utf8<0, 256>, ClaimEvalInternal, 512>) = evaluate_map_at(cmap, now_sec, now_nsec, false)
+                if !ev_res.0 then
+                    ProvenanceOutcome { ok: false, reason: ev_res.1, message: ev_res.2, target: empty_eval(), direct_dependencies: [; cap 128], direct_dependents: [; cap 512], ancestors: [; cap 512], dependents: [; cap 512], edges: [; cap 2048] }
+                else
+                    let em: Map<Utf8<0, 256>, ClaimEvalInternal, 512> = ev_res.3
+                    let walk: (Set<Utf8<0, 256>, 512>, Seq<EdgeRecord, 0, 2048>, Seq<Utf8<0, 256>, 0, 512>, UInt64) = repeat max_iters 513 with anc: Set<Utf8<0, 256>, 512> = set_new<Utf8<0, 256>, 512>(), edges: Seq<EdgeRecord, 0, 2048> = [; cap 2048], q: Seq<Utf8<0, 256>, 0, 512> = app_u512([; cap 512], target_id), qi: UInt64 = 0u64
+                        if qi >= q.len() then
+                            break (anc, edges, q, qi)
+                        end
+                        let cur_id: Utf8<0, 256> = q.get(qi).unwrap_or("")
+                        let cur_c: ClaimRecord = cmap.get(cur_id).unwrap_or(empty_claim())
+                        let inner: (Set<Utf8<0, 256>, 512>, Seq<EdgeRecord, 0, 2048>, Seq<Utf8<0, 256>, 0, 512>) = fold cur_c.dependencies init (anc, edges, q) max_steps 128 |acc, dep_id|
+                            let ne: Seq<EdgeRecord, 0, 2048> = app_edge(acc.1, EdgeRecord { from_id: dep_id, to_id: cur_id })
+                            if acc.0.has(dep_id) then
+                                fold_continue((acc.0, ne, acc.2))
+                            else
+                                fold_continue((set_add_u256(acc.0, dep_id), ne, app_u512(acc.2, dep_id)))
+                            end
+                        end
+                        continue(inner.0, inner.1, inner.2, qi + 1u64)
+                    end
+                    let anc_ids: Seq<Utf8<0, 256>, 0, 512> = sort_by_depth_evals(walk.0.items(), em)
+                    let anc_nodes: Seq<ProvenanceNodeRecord, 0, 512> = fold anc_ids init [; cap 512] max_steps 512 |acc, aid|
+                        let aev: ClaimEvalInternal = em.get(aid).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] })
+                        let snap_pair: (UInt64, Utf8<0, 128>) = match find_snap(target.dependency_snapshots, aid)
+                            Some(sn) -> (sn.revision, sn.evidence_sha256)
+                            None -> (0u64, "")
+                        end
+                        let node: ProvenanceNodeRecord = ProvenanceNodeRecord {
+                            claim_id: aid, depth: aev.depth, expired: aev.expired, revoked: aev.revoked, stale: aev.stale,
+                            reasons: aev.reasons, snapshot_revision: snap_pair.0, snapshot_evidence_sha256: snap_pair.1
+                        }
+                        fold_continue(app_prov_node(acc, node))
+                    end
+                    let sorted_edges: Seq<EdgeRecord, 0, 2048> = walk.1.sort(cmp_edge)
+                    let direct_deps_up: Seq<Utf8<0, 256>, 0, 512> = direct_dependents(cmap, target_id)
+                    let all_deps_up: Seq<Utf8<0, 256>, 0, 512> = sort_by_depth_evals(transitive_dependents(cmap, target_id), em)
+                    let tev: ClaimEvalInternal = em.get(target_id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] })
+                    ProvenanceOutcome {
+                        ok: true, reason: "", message: "",
+                        target: EvaluatedClaimRecord {
+                            claim_id: target_id, depth: tev.depth, expired: tev.expired, revoked: tev.revoked,
+                            stale: tev.stale, reasons: tev.reasons, blocking_dependencies: tev.blocking_deps
+                        },
+                        direct_dependencies: target.dependencies,
+                        direct_dependents: direct_deps_up,
+                        ancestors: anc_nodes,
+                        dependents: all_deps_up,
+                        edges: sorted_edges
+                    }
+                end
+            end
+        end
+    end
+end
+
+pure fn claim_matches_identity(c: ClaimRecord, raw_id: Utf8<0, 8192>, norm_id: Utf8<0, 8192>) -> Bool
+    (str_eq(c.signer_id, norm_id) || str_eq(c.signer_ed25519_sha256, norm_id) || str_eq(c.author, raw_id) || str_eq(c.author, norm_id) || (str_eq(c.component_kind, "identity") && str_eq(c.evidence_sha256, norm_id)))
+end
+
+pure fn apply_claim_revocation_in_map(cmap: Map<Utf8<0, 256>, ClaimRecord, 512>, id: Utf8<0, 256>, reason: Utf8<0, 1024>, rev_ref: Utf8<0, 256>, now_sec: Int64, now_nsec: Int64) -> Map<Utf8<0, 256>, ClaimRecord, 512>
+    match cmap.get(id)
+        None -> cmap
+        Some(c) ->
+            let nv: Utf8<0, 1024> = if c.verdict.byte_len() > 0u64 then "revoked" else c.verdict end
+            let rsn8: Utf8<0, 8192> = to8192_1024(reason)
+            let ref8: Utf8<0, 8192> = to8192_256(rev_ref)
+            let uc: ClaimRecord = ClaimRecord {
+                ..c, revoked: true, revocation_reason: rsn8, revocation_ref: ref8,
+                revoked_sec: now_sec, revoked_nsec: now_nsec, revoked_zero: false,
+                updated_sec: now_sec, updated_nsec: now_nsec, updated_zero: false, verdict: nv
+            }
+            map_put_claim(cmap, id, uc)
+        end
+    end
+end
+
+pure fn finalize_multi_revoke(cmap_in: Map<Utf8<0, 256>, ClaimRecord, 512>, kind: Utf8<0, 64>, target_val: Utf8<0, 256>, matched: Seq<Utf8<0, 256>, 0, 512>, reason: Utf8<0, 1024>, rev_ref: Utf8<0, 256>, now_sec: Int64, now_nsec: Int64) -> RevokeOutcome
+    let step1: (Map<Utf8<0, 256>, ClaimRecord, 512>, Set<Utf8<0, 256>, 512>) = fold matched init (cmap_in, set_new<Utf8<0, 256>, 512>()) max_steps 512 |acc, id|
+        fold_continue((apply_claim_revocation_in_map(acc.0, id, reason, rev_ref, now_sec, now_nsec), set_add_u256(acc.1, id)))
+    end
+    let cmap1: Map<Utf8<0, 256>, ClaimRecord, 512> = if matched.len() > 0u64 then recompute_revision_staleness(step1.0) else step1.0 end
+    let dep_set: Set<Utf8<0, 256>, 512> = fold matched init set_new<Utf8<0, 256>, 512>() max_steps 512 |ds, id|
+        let td: Seq<Utf8<0, 256>, 0, 512> = transitive_dependents(cmap1, id)
+        fold td init ds max_steps 512 |s2, did|
+            if step1.1.has(did) then fold_continue(s2) else fold_continue(set_add_u256(s2, did)) end
+        end
+    end
+    let depths: Map<Utf8<0, 256>, Int64, 512> = compute_depths(cmap1)
+    let sorted_deps: Seq<Utf8<0, 256>, 0, 512> = sort_by_priority(dep_set.items(), cmap1, depths)
+    let sorted_matched: Seq<Utf8<0, 256>, 0, 512> = matched.sort(cmp_str256)
+    RevokeOutcome {
+        ok: true, reason: "", message: "",
+        target_kind: kind, target_value: target_val,
+        revoked_claims: sorted_matched,
+        invalidated_dependents: sorted_deps,
+        revocation_ref: rev_ref, revocation_reason: reason,
+        claims: map_to_sorted_claims(cmap1, sorted_map_ids(cmap1))
+    }
+end
+
+pure fn revoke_err(r: Utf8<0, 64>, m: Utf8<0, 1024>) -> RevokeOutcome
+    RevokeOutcome {
+        ok: false, reason: r, message: m,
+        target_kind: "", target_value: "",
+        revoked_claims: [; cap 512], invalidated_dependents: [; cap 512],
+        revocation_ref: "", revocation_reason: "", claims: [; cap 512]
+    }
+end
+
+export pure fn revoke_claim(claims: Seq<ClaimRecord, 0, 512>, target_id: Utf8<0, 256>, reason: Utf8<0, 2048>, rev_ref: Utf8<0, 1024>, now_sec: Int64, now_nsec: Int64, now_zero: Bool) -> RevokeOutcome
+    if now_zero then
+        revoke_err("invalid_time", "invalid timestamp")
+    else
+        let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+        match cmap.get(target_id)
+            None -> revoke_err("claim_not_found", target_id)
+            Some(ex) -> if !ex.created_zero && ts_before(now_sec, now_nsec, false, ex.created_sec, ex.created_nsec, false) then
+                revoke_err("invalid_input", cat1024(cat1024("revocation timestamp precedes claim ", target_id), " created_at"))
+            else
+                let r8: Result<Utf8<0, 8192>, Unit> = reason.byte_slice(0u64, reason.byte_len())
+                let f8: Result<Utf8<0, 8192>, Unit> = rev_ref.byte_slice(0u64, rev_ref.byte_len())
+                let r_chk: FieldCheck = chk_safe_text("revocation_reason", match r8 Ok(v) -> v Err(_) -> "" end, 1024i64)
+                let f_chk: FieldCheck = chk_safe_text("revocation_ref", match f8 Ok(v) -> v Err(_) -> "" end, 256i64)
+                let rf_err: FieldCheck = chk2(r_chk, f_chk)
+                if !rf_err.ok then
+                    revoke_err(rf_err.reason, rf_err.message)
+                else
+                    let clean_rsn: Utf8<0, 1024> = if r_chk.value.byte_len() == 0u64 then "claim revoked" else to1024(r_chk.value) end
+                    let clean_ref: Utf8<0, 256> = to256(f_chk.value)
+                    let cmap1: Map<Utf8<0, 256>, ClaimRecord, 512> = recompute_revision_staleness(apply_claim_revocation_in_map(cmap, target_id, clean_rsn, clean_ref, now_sec, now_nsec))
+                    let depths: Map<Utf8<0, 256>, Int64, 512> = compute_depths(cmap1)
+                    let deps: Seq<Utf8<0, 256>, 0, 512> = sort_by_priority(transitive_dependents(cmap1, target_id), cmap1, depths)
+                    RevokeOutcome {
+                        ok: true, reason: "", message: "",
+                        target_kind: "claim", target_value: target_id,
+                        revoked_claims: app_u512([; cap 512], target_id),
+                        invalidated_dependents: deps,
+                        revocation_ref: clean_ref, revocation_reason: clean_rsn,
+                        claims: map_to_sorted_claims(cmap1, sorted_map_ids(cmap1))
+                    }
+                end
+            end
+        end
+    end
+end
+
+export pure fn revoke_identity(claims: Seq<ClaimRecord, 0, 512>, identity: Utf8<0, 1024>, reason: Utf8<0, 2048>, rev_ref: Utf8<0, 1024>, now_sec: Int64, now_nsec: Int64, now_zero: Bool) -> RevokeOutcome
+    if now_zero then
+        revoke_err("invalid_time", "invalid timestamp")
+    else
+        let id8_r: Result<Utf8<0, 8192>, Unit> = identity.byte_slice(0u64, identity.byte_len())
+        let id8: Utf8<0, 8192> = match id8_r Ok(v) -> v Err(_) -> "" end
+        let n_chk: FieldCheck = norm_dig_or_text("identity", id8, 256i64)
+        let id_pre_err: FieldCheck = chk2(
+            n_chk,
+            if n_chk.ok && n_chk.value.byte_len() == 0u64 then err_fc("invalid_input", "identity must not be empty") else ok_fc("") end
+        )
+        if !id_pre_err.ok then
+            revoke_err(id_pre_err.reason, id_pre_err.message)
+        else
+            let r8: Result<Utf8<0, 8192>, Unit> = reason.byte_slice(0u64, reason.byte_len())
+            let f8: Result<Utf8<0, 8192>, Unit> = rev_ref.byte_slice(0u64, rev_ref.byte_len())
+            let r_chk: FieldCheck = chk_safe_text("revocation_reason", match r8 Ok(v) -> v Err(_) -> "" end, 1024i64)
+            let f_chk: FieldCheck = chk_safe_text("revocation_ref", match f8 Ok(v) -> v Err(_) -> "" end, 256i64)
+            let rf2_err: FieldCheck = chk2(r_chk, f_chk)
+            if !rf2_err.ok then
+                revoke_err(rf2_err.reason, rf2_err.message)
+            else
+                let clean_rsn: Utf8<0, 1024> = if r_chk.value.byte_len() == 0u64 then "identity revoked" else to1024(r_chk.value) end
+                let clean_ref: Utf8<0, 256> = to256(f_chk.value)
+                let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+                let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+                let match_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Seq<Utf8<0, 256>, 0, 512>) = fold ids init (true, "", "", [; cap 512]) max_steps 512 |acc, id|
+                    if !acc.0 then
+                        fold_break(acc)
+                    else
+                        let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+                        if claim_matches_identity(c, id8, n_chk.value) then
+                            if !c.created_zero && ts_before(now_sec, now_nsec, false, c.created_sec, c.created_nsec, false) then
+                                fold_break((false, "invalid_input", cat1024(cat1024("revocation timestamp precedes claim ", id), " created_at"), acc.3))
+                            else
+                                fold_continue((true, "", "", app_u512(acc.3, id)))
+                            end
+                        else
+                            fold_continue(acc)
+                        end
+                    end
+                end
+                if !match_res.0 then
+                    revoke_err(match_res.1, match_res.2)
+                else
+                    finalize_multi_revoke(cmap, "identity", to256(n_chk.value), match_res.3, clean_rsn, clean_ref, now_sec, now_nsec)
+                end
+            end
+        end
+    end
+end
+
+export pure fn apply_verified_revocation(claims: Seq<ClaimRecord, 0, 512>, target_kind: Utf8<0, 64>, target_val: Utf8<0, 256>, reason: Utf8<0, 1024>, pkt_hash: Utf8<0, 256>, now_sec: Int64, now_nsec: Int64, now_zero: Bool) -> RevokeOutcome
+    if now_zero then
+        revoke_err("invalid_time", "invalid timestamp")
+    else
+        let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+        let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+        let tv8_r: Result<Utf8<0, 8192>, Unit> = target_val.byte_slice(0u64, target_val.byte_len())
+        let tv8: Utf8<0, 8192> = match tv8_r
+            Ok(v) -> v
+            Err(_) -> ""
+        end
+        let match_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Seq<Utf8<0, 256>, 0, 512>) = fold ids init (true, "", "", [; cap 512]) max_steps 512 |acc, id|
+            if !acc.0 then
+                fold_break(acc)
+            else
+                let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+                let hit: Bool = match target_kind
+                    "signer_id" -> claim_matches_identity(c, tv8, tv8)
+                    "ed25519_sha256" -> str_eq(c.signer_ed25519_sha256, tv8) || (str_eq(c.component_kind, "identity") && str_eq(c.evidence_sha256, tv8))
+                    "artifact_sha256" -> str_eq(c.evidence_sha256, tv8)
+                    "recipe_digest" -> str_eq(c.recipe_digest, tv8) || (str_eq(c.component_kind, "recipe") && str_eq(c.evidence_sha256, tv8))
+                    "capsule_sha256" -> str_eq(c.capsule_sha256, tv8)
+                    _ -> false
+                end
+                if hit then
+                    if !c.created_zero && ts_before(now_sec, now_nsec, false, c.created_sec, c.created_nsec, false) then
+                        fold_break((false, "invalid_input", cat1024(cat1024("revocation timestamp precedes claim ", id), " created_at"), acc.3))
+                    else
+                        fold_continue((true, "", "", app_u512(acc.3, id)))
+                    end
+                else
+                    fold_continue(acc)
+                end
+            end
+        end
+        if !match_res.0 then
+            revoke_err(match_res.1, match_res.2)
+        else
+            finalize_multi_revoke(cmap, target_kind, target_val, match_res.3, reason, pkt_hash, now_sec, now_nsec)
+        end
+    end
+end
+
+export pure fn build_repro_plan(claims: Seq<ClaimRecord, 0, 512>, target_ids: Seq<Utf8<0, 256>, 0, 128>, component_kinds: Seq<Utf8<0, 64>, 0, 64>, now_sec: Int64, now_nsec: Int64, now_zero: Bool) -> ReproPlanOutcome
+    if now_zero then
+        ReproPlanOutcome { ok: false, reason: "invalid_time", message: "invalid timestamp", total_claims: 0i64, affected_count: 0i64, unaffected_claims: [; cap 512], queue: [; cap 512] }
+    else
+        let cmap: Map<Utf8<0, 256>, ClaimRecord, 512> = build_claim_map(claims)
+        let scope_res: (Bool, Utf8<0, 256>, Set<Utf8<0, 256>, 512>) = if target_ids.len() == 0u64 then
+            (true, "", set_new<Utf8<0, 256>, 512>())
+        else
+            let chk_t: (Bool, Utf8<0, 256>) = fold target_ids init (true, "") max_steps 128 |acc, tid|
+                if !acc.0 then
+                    fold_break(acc)
+                else
+                    if !cmap.has(tid) then fold_break((false, tid)) else fold_continue((true, "")) end
+                end
+            end
+            if !chk_t.0 then
+                (false, chk_t.1, set_new<Utf8<0, 256>, 512>())
+            else
+                let seed_q: Seq<Utf8<0, 256>, 0, 512> = fold target_ids init [; cap 512] max_steps 128 |q, tid| fold_continue(app_u512(q, tid)) end
+                let bfs: (Set<Utf8<0, 256>, 512>, Seq<Utf8<0, 256>, 0, 512>, UInt64) = repeat max_iters 513 with sc: Set<Utf8<0, 256>, 512> = set_new<Utf8<0, 256>, 512>(), q: Seq<Utf8<0, 256>, 0, 512> = seed_q, qi: UInt64 = 0u64
+                    if qi >= q.len() then break (sc, q, qi) end
+                    let cur: Utf8<0, 256> = q.get(qi).unwrap_or("")
+                    if sc.has(cur) then
+                        continue(id_set256(sc), id_u512(q), qi + 1u64)
+                    else
+                        let sc1: Set<Utf8<0, 256>, 512> = set_add_u256(sc, cur)
+                        let c: ClaimRecord = cmap.get(cur).unwrap_or(empty_claim())
+                        let q1: Seq<Utf8<0, 256>, 0, 512> = fold c.dependencies init q max_steps 128 |qa, d|
+                            if sc1.has(d) then fold_continue(qa) else fold_continue(app_u512(qa, d)) end
+                        end
+                        continue(sc1, q1, qi + 1u64)
+                    end
+                end
+                (true, "", bfs.0)
+            end
+        end
+        if !scope_res.0 then
+            ReproPlanOutcome { ok: false, reason: "claim_not_found", message: cat1024("target claim not found: ", scope_res.1), total_claims: 0i64, affected_count: 0i64, unaffected_claims: [; cap 512], queue: [; cap 512] }
+        else
+            let has_scope: Bool = target_ids.len() > 0u64
+            let kfilter: Set<Utf8<0, 256>, 512> = fold component_kinds init set_new<Utf8<0, 256>, 512>() max_steps 64 |ks, raw_k|
+                let k8: Result<Utf8<0, 8192>, Unit> = raw_k.trim().byte_slice(0u64, raw_k.trim().byte_len())
+                let lk: Utf8<0, 256> = to256(ascii_lower(match k8 Ok(v) -> v Err(_) -> "" end))
+                if lk.byte_len() > 0u64 then fold_continue(set_add_u256(ks, lk)) else fold_continue(ks) end
+            end
+            let has_kfilter: Bool = kfilter.len() > 0u64
+            let ev_res: (Bool, Utf8<0, 64>, Utf8<0, 1024>, Map<Utf8<0, 256>, ClaimEvalInternal, 512>) = evaluate_map_at(cmap, now_sec, now_nsec, false)
+            if !ev_res.0 then
+                ReproPlanOutcome { ok: false, reason: ev_res.1, message: ev_res.2, total_claims: 0i64, affected_count: 0i64, unaffected_claims: [; cap 512], queue: [; cap 512] }
+            else
+                let em: Map<Utf8<0, 256>, ClaimEvalInternal, 512> = ev_res.3
+                let ids: Seq<Utf8<0, 256>, 0, 512> = sorted_map_ids(cmap)
+                let part: (Seq<Utf8<0, 256>, 0, 512>, Seq<Utf8<0, 256>, 0, 512>) = fold ids init ([; cap 512], [; cap 512]) max_steps 512 |acc, id|
+                    if has_scope && !scope_res.2.has(id) then
+                        fold_continue(acc)
+                    else
+                        let ev: ClaimEvalInternal = em.get(id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] })
+                        if !ev.stale then
+                            fold_continue((app_u512(acc.0, id), acc.1))
+                        else
+                            let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+                            if has_kfilter && !kfilter.has(to256(c.component_kind)) then
+                                fold_continue(acc)
+                            else
+                                fold_continue((acc.0, app_u512(acc.1, id)))
+                            end
+                        end
+                    end
+                end
+                let stale_sorted: Seq<Utf8<0, 256>, 0, 512> = sort_by_priority_evals(part.1, cmap, em)
+                let queue_res: (Int64, Seq<ReproPlanItemRecord, 0, 512>) = fold stale_sorted init (1i64, [; cap 512]) max_steps 512 |qa, id|
+                    let c: ClaimRecord = cmap.get(id).unwrap_or(empty_claim())
+                    let ev: ClaimEvalInternal = em.get(id).unwrap_or(ClaimEvalInternal { depth: 0i64, expired: false, revoked: false, stale: false, reasons: [; cap 128], blocking_deps: [; cap 128] })
+                    let trig_set: Set<Utf8<0, 256>, 512> = fold ev.reasons init set_new<Utf8<0, 256>, 512>() max_steps 128 |ts, r|
+                        if r.source_id.byte_len() > 0u64 then fold_continue(set_add_u256(ts, r.source_id)) else fold_continue(ts) end
+                    end
+                    let trigs_all: Seq<Utf8<0, 256>, 0, 512> = trig_set.items().sort(cmp_str256)
+                    let trigs: Seq<Utf8<0, 256>, 0, 128> = fold trigs_all init [; cap 128] max_steps 128 |ta, t| fold_continue(app_u256(ta, t)) end
+                    let action: Utf8<0, 64> = if ev.revoked then
+                        "replace_revoked"
+                    else
+                        if ev.blocking_deps.len() == 0u64 && ev.expired && !str_eq(c.component_kind, "artifact") && !str_eq(c.component_kind, "capsule") then
+                            "revalidate"
+                        else
+                            "reproduce"
+                        end
+                    end
+                    let item: ReproPlanItemRecord = ReproPlanItemRecord {
+                        priority: qa.0, claim_id: id, depth: ev.depth, expired: ev.expired, revoked: ev.revoked,
+                        action: action, reasons: ev.reasons, blocking_dependencies: ev.blocking_deps, triggering_inputs: trigs
+                    }
+                    fold_continue((qa.0 + 1i64, app_repro_item(qa.1, item)))
+                end
+                ReproPlanOutcome {
+                    ok: true, reason: "", message: "",
+                    total_claims: (claims.len() as Int64),
+                    affected_count: (queue_res.1.len() as Int64),
+                    unaffected_claims: part.0,
+                    queue: queue_res.1
+                }
+            end
+        end
+    end
+end
+
+export pure fn self_cycle_rejected_ok() -> Bool
+    let ec0: ClaimRecord = empty_claim()
+    let c: ClaimRecord = ClaimRecord {
+        ..ec0,
+        id: "a", statement: "s", evidence_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "w",
+        confidence: 0.9, expiry_zero: false, expiry_sec: 100i64, revision: 1u64, created_zero: false, created_sec: 10i64,
+        updated_zero: false, updated_sec: 10i64, dependencies: app_u256([; cap 128], "a")
+    }
+    let r: GraphStatusOutcome = validate_graph(app_claim([; cap 512], c))
+    !r.ok && str_eq(r.reason, "cycle")
+end
+
+export pure fn add_and_revise_propagation_ok() -> Bool
+    let sha1: Utf8<0, 8192> = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let sha2: Utf8<0, 8192> = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    let base_in: ClaimInputRecord = ClaimInputRecord {
+        id: "base", statement: "base", evidence_sha256: sha1, author: "alice",
+        dependencies: [; cap 128], confidence: 0.9,
+        expiry_sec: 2000i64, expiry_nsec: 0i64, expiry_zero: false, expiry_rfc3339: "2030-01-01T00:00:00Z",
+        capsule_sha256: "", verdict: "", verification_method: "", revoked: false, revocation_ref: "", revocation_reason: "",
+        revoked_sec: 0i64, revoked_nsec: 0i64, revoked_zero: true, component_kind: "",
+        signer_id: "", signer_ed25519_sha256: "", source_revision: "", recipe_digest: ""
+    }
+    let r1: GraphMutateOutcome = add_claim([; cap 512], base_in, 1000i64, 0i64, false, "2029-01-01T00:00:00Z")
+    if !r1.ok then
+        false
+    else
+        let child_in: ClaimInputRecord = ClaimInputRecord {
+            ..base_in,
+            id: "child", statement: "child", dependencies: app_u256([; cap 128], "base")
+        }
+        let r2: GraphMutateOutcome = add_claim(r1.claims, child_in, 1001i64, 0i64, false, "2029-01-01T00:00:01Z")
+        if !r2.ok then
+            false
+        else
+            let rev: ClaimRevisionRecord = ClaimRevisionRecord {
+                id: "base", has_statement: false, statement: "", has_evidence_sha256: true, evidence_sha256: sha2,
+                has_author: false, author: "", has_dependencies: false, dependencies: [; cap 128],
+                has_confidence: false, confidence: 0.0, has_expiry: false, expiry_sec: 0i64, expiry_nsec: 0i64, expiry_zero: true, expiry_rfc3339: "",
+                has_capsule_sha256: false, capsule_sha256: "", has_verdict: false, verdict: "", has_verification_method: false, verification_method: "",
+                has_revoked: false, revoked: false, has_revocation_ref: false, revocation_ref: "", has_revocation_reason: false, revocation_reason: "",
+                has_revoked_at: false, revoked_sec: 0i64, revoked_nsec: 0i64, revoked_zero: true, has_component_kind: false, component_kind: "",
+                has_signer_id: false, signer_id: "", has_signer_ed25519_sha256: false, signer_ed25519_sha256: "",
+                has_source_revision: false, source_revision: "", has_recipe_digest: false, recipe_digest: ""
+            }
+            let r3: GraphMutateOutcome = revise_claim(r2.claims, rev, 1002i64, 0i64, false, "2029-01-01T00:00:02Z")
+            let rp: ReproPlanOutcome = build_repro_plan(r3.claims, [; cap 128], [; cap 64], 1003i64, 0i64, false)
+            (r3.ok && r3.invalidated_dependents.len() == 1u64 && rp.ok && rp.affected_count == 1i64 && rp.unaffected_claims.len() == 1u64)
+        end
+    end
+end

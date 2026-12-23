@@ -243,27 +243,41 @@ func TestZeroExternalDepsInGoMod(t *testing.T) {
 	if strings.Contains(text, "replace") {
 		t.Fatalf("vestigium/go.mod must not contain replace directives:\n%s", text)
 	}
-	// Root package vestigium (including Speculum support) must stay 100% Go stdlib
-	// (subpackages such as vestigium/signed may depend on nexum/v3).
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatalf("read dir: %v", err)
-	}
-	fset := token.NewFileSet()
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
+	// Root package vestigium (including Speculum support) and internal packages
+	// must stay 100% Go stdlib (subpackages such as vestigium/signed may depend on nexum/v3).
+	checkPureStdlibDir := func(dir string) {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
-			t.Fatalf("parse %s: %v", name, err)
+			t.Fatalf("read dir %s: %v", dir, err)
 		}
-		for _, imp := range f.Imports {
-			p := strings.Trim(imp.Path.Value, `"`)
-			firstSeg, _, _ := strings.Cut(p, "/")
-			if strings.Contains(firstSeg, ".") {
-				t.Fatalf("root vestigium file %s must stay pure stdlib; found external import %q", name, p)
+		fset := token.NewFileSet()
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			fpath := filepath.Join(dir, name)
+			f, err := parser.ParseFile(fset, fpath, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatalf("parse %s: %v", fpath, err)
+			}
+			for _, imp := range f.Imports {
+				p := strings.Trim(imp.Path.Value, `"`)
+				if strings.HasPrefix(p, "github.com/WillBeebe/vestigium/internal/") {
+					continue
+				}
+				firstSeg, _, _ := strings.Cut(p, "/")
+				if strings.Contains(firstSeg, ".") {
+					t.Fatalf("%s must stay pure stdlib; found external import %q", fpath, p)
+				}
+			}
+		}
+	}
+	checkPureStdlibDir(".")
+	if internalEntries, err := os.ReadDir("internal"); err == nil {
+		for _, entry := range internalEntries {
+			if entry.IsDir() {
+				checkPureStdlibDir(filepath.Join("internal", entry.Name()))
 			}
 		}
 	}

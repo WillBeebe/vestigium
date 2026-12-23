@@ -8,54 +8,9 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/WillBeebe/vestigium/internal/farireceipt"
 )
-
-func parseReceiptInputJSON(raw []byte) (SpeculumReceiptInput, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return SpeculumReceiptInput{}, fmt.Errorf("%w: empty receipt JSON", ErrInvalidInput)
-	}
-	if len(raw) > maxJSONConfigBytes {
-		return SpeculumReceiptInput{}, fmt.Errorf("%w: receipt exceeds %d bytes", ErrInvalidInput, maxJSONConfigBytes)
-	}
-	if !utf8.Valid(raw) {
-		return SpeculumReceiptInput{}, fmt.Errorf("%w: invalid UTF-8 in receipt JSON", ErrInvalidInput)
-	}
-	var probe struct {
-		Schema string          `json:"schema"`
-		Policy json.RawMessage `json:"policy"`
-		Result json.RawMessage `json:"result"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&probe); err != nil {
-		return SpeculumReceiptInput{}, fmt.Errorf("%w: decode receipt JSON: %v", ErrInvalidInput, err)
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return SpeculumReceiptInput{}, fmt.Errorf("%w: trailing tokens after receipt JSON", ErrInvalidInput)
-	}
-
-	switch probe.Schema {
-	case speculumReceiptSchema, vestigiumSpeculumReceiptSchema:
-		var in SpeculumReceiptInput
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return SpeculumReceiptInput{}, fmt.Errorf("%w: decode %s: %v", ErrInvalidInput, probe.Schema, err)
-		}
-		return in, nil
-	case speculumComparisonSchema:
-		return parseComparisonReportReceipt(raw)
-	case speculumQuorumReportSchema:
-		return parseQuorumReportReceipt(raw)
-	case nectereReceiptSchema:
-		return parseNectereReceipt(raw)
-	case "":
-		if len(probe.Policy) > 0 && len(probe.Result) > 0 {
-			return parseNectereReceipt(raw)
-		}
-		return SpeculumReceiptInput{}, fmt.Errorf("%w: receipt schema is required", ErrInvalidInput)
-	default:
-		return SpeculumReceiptInput{}, fmt.Errorf("%w: unsupported receipt schema %q", ErrUnsupportedSchema, probe.Schema)
-	}
-}
 
 type jsonAttestationSummary struct {
 	Verified          bool                `json:"verified"`
@@ -85,6 +40,53 @@ type jsonMethodEvidence struct {
 	} `json:"environment_claims"`
 }
 
+func parseReceiptInputJSON(raw []byte) (SpeculumReceiptInput, error) {
+	emptyBody := len(bytes.TrimSpace(raw)) == 0
+	if emptyBody || len(raw) > maxJSONConfigBytes || !utf8.Valid(raw) {
+		disp, err := farireceipt.TryClassifyReceiptSchema(emptyBody, int64(len(raw)), utf8.Valid(raw), "", false, false)
+		if err != nil {
+			return SpeculumReceiptInput{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		}
+		return SpeculumReceiptInput{}, mapFariReasonErr(disp.Reason, disp.Message)
+	}
+	var probe struct {
+		Schema string          `json:"schema"`
+		Policy json.RawMessage `json:"policy"`
+		Result json.RawMessage `json:"result"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(&probe); err != nil {
+		return SpeculumReceiptInput{}, fmt.Errorf("%w: decode receipt JSON: %v", ErrInvalidInput, err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return SpeculumReceiptInput{}, fmt.Errorf("%w: trailing tokens after receipt JSON", ErrInvalidInput)
+	}
+	disp, err := farireceipt.TryClassifyReceiptSchema(false, int64(len(raw)), true, probe.Schema, len(probe.Policy) > 0, len(probe.Result) > 0)
+	if err != nil {
+		return SpeculumReceiptInput{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	if !disp.Ok {
+		return SpeculumReceiptInput{}, mapFariReasonErr(disp.Reason, disp.Message)
+	}
+	switch disp.Kind {
+	case "direct":
+		var in SpeculumReceiptInput
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return SpeculumReceiptInput{}, fmt.Errorf("%w: decode %s: %v", ErrInvalidInput, probe.Schema, err)
+		}
+		return in, nil
+	case "comparison":
+		return parseComparisonReportReceipt(raw)
+	case "quorum":
+		return parseQuorumReportReceipt(raw)
+	case "nectere":
+		return parseNectereReceipt(raw)
+	default:
+		return SpeculumReceiptInput{}, mapFariReasonErr(disp.Reason, disp.Message)
+	}
+}
+
 func parseComparisonReportReceipt(raw []byte) (SpeculumReceiptInput, error) {
 	var rep struct {
 		Schema         string                 `json:"schema"`
@@ -99,33 +101,30 @@ func parseComparisonReportReceipt(raw []byte) (SpeculumReceiptInput, error) {
 		AttestationB   jsonAttestationSummary `json:"attestation_b"`
 		SignedMismatch *struct {
 			ArtifactSHA256A string `json:"artifact_sha256_a"`
-			SignerIDA       string `json:"signer_id_a"`
-			SignerIDB       string `json:"signer_id_b"`
 		} `json:"signed_mismatch"`
 	}
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		return SpeculumReceiptInput{}, fmt.Errorf("%w: decode comparison report: %v", ErrInvalidInput, err)
 	}
-	in := SpeculumReceiptInput{
-		Schema:             rep.Schema,
-		ArtifactName:       firstNonEmpty(rep.AttestationA.ArtifactName, rep.AttestationB.ArtifactName),
-		ArtifactSHA256:     firstNonEmpty(rep.AttestationA.ArtifactSHA256, rep.AttestationB.ArtifactSHA256),
-		CapsuleSHA256:      rep.CapsuleSHA256,
-		SourceRevision:     firstNonEmpty(rep.SourceRevision, rep.ExpectedSource, rep.AttestationA.SourceRevision, rep.AttestationB.SourceRevision),
-		RecipeDigest:       firstNonEmpty(rep.RecipeDigest, rep.ExpectedRecipe, rep.AttestationA.RecipeDigest, rep.AttestationB.RecipeDigest),
-		Verdict:            rep.Verdict,
-		VerificationMethod: firstNonEmpty(rep.Method, rep.AttestationA.Method, "byte"),
-		MethodPolicySHA256: firstNonEmpty(rep.AttestationA.MethodPolicySHA, rep.AttestationB.MethodPolicySHA),
-		ExpiresAtUTC:       earliestNonEmptyUTC(rep.AttestationA.ExpiresAtUTC, rep.AttestationB.ExpiresAtUTC),
+	var mismatchSHA string
+	if rep.SignedMismatch != nil {
+		mismatchSHA = rep.SignedMismatch.ArtifactSHA256A
 	}
-	if in.ArtifactSHA256 == "" && rep.SignedMismatch != nil {
-		in.ArtifactSHA256 = rep.SignedMismatch.ArtifactSHA256A
-	}
-	addSummarySigner(&in.Signers, rep.AttestationA, "owner")
-	addSummarySigner(&in.Signers, rep.AttestationB, "witness")
-	applyMethodEvidence(&in, rep.AttestationA.MethodEvidence)
-	applyMethodEvidence(&in, rep.AttestationB.MethodEvidence)
-	return in, nil
+	res, err := farireceipt.TryNormalizeComparisonReceipt(farireceipt.ComparisonReportInput{
+		Schema:                  rep.Schema,
+		Verdict:                 rep.Verdict,
+		Method:                  rep.Method,
+		CapsuleSha256:           rep.CapsuleSHA256,
+		SourceRevision:          rep.SourceRevision,
+		RecipeDigest:            rep.RecipeDigest,
+		ExpectedSource:          rep.ExpectedSource,
+		ExpectedRecipe:          rep.ExpectedRecipe,
+		AttestationA:            toFariAttestationSummary(rep.AttestationA),
+		AttestationB:            toFariAttestationSummary(rep.AttestationB),
+		HasSignedMismatch:       rep.SignedMismatch != nil,
+		MismatchArtifactSha256A: mismatchSHA,
+	})
+	return evalFariNormalizedReceipt(res, err)
 }
 
 func parseQuorumReportReceipt(raw []byte) (SpeculumReceiptInput, error) {
@@ -151,48 +150,30 @@ func parseQuorumReportReceipt(raw []byte) (SpeculumReceiptInput, error) {
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		return SpeculumReceiptInput{}, fmt.Errorf("%w: decode quorum report: %v", ErrInvalidInput, err)
 	}
-	in := SpeculumReceiptInput{
-		Schema:             rep.Schema,
-		ArtifactSHA256:     rep.AgreedArtifactSHA,
-		CapsuleSHA256:      rep.CapsuleSHA256,
-		SourceRevision:     rep.SourceRevision,
-		RecipeDigest:       rep.RecipeDigest,
-		Verdict:            rep.Verdict,
-		VerificationMethod: firstNonEmpty(rep.Method, "byte"),
-		MethodPolicySHA256: rep.MethodPolicySHA256,
-	}
-	var expiryCandidates []string
+	builders := make([]farireceipt.QuorumBuilderInput, 0, len(rep.Builders))
 	for _, b := range rep.Builders {
-		if in.ArtifactName == "" && b.Attestation.ArtifactName != "" {
-			in.ArtifactName = b.Attestation.ArtifactName
-		}
-		if in.ArtifactSHA256 == "" && b.Attestation.ArtifactSHA256 != "" {
-			in.ArtifactSHA256 = b.Attestation.ArtifactSHA256
-		}
-		if in.SourceRevision == "" {
-			in.SourceRevision = b.Attestation.SourceRevision
-		}
-		if in.RecipeDigest == "" {
-			in.RecipeDigest = b.Attestation.RecipeDigest
-		}
-		if b.Attestation.ExpiresAtUTC != "" {
-			expiryCandidates = append(expiryCandidates, b.Attestation.ExpiresAtUTC)
-		}
-		if b.Attestation.SignerID != "" || b.Attestation.SignerEd25519Hash != "" || b.BuilderID != "" {
-			in.Signers = append(in.Signers, SpeculumIdentityInput{
-				BuilderID:     firstNonEmpty(b.BuilderID, b.Attestation.BuilderLabel),
-				Role:          b.Role,
-				SignerID:      b.Attestation.SignerID,
-				Ed25519SHA256: b.Attestation.SignerEd25519Hash,
-				OperatorID:    b.OperatorID,
-				HostID:        b.HostID,
-				Revoked:       b.Revoked,
-			})
-		}
-		applyMethodEvidence(&in, b.Attestation.MethodEvidence)
+		builders = append(builders, farireceipt.QuorumBuilderInput{
+			BuilderId:   b.BuilderID,
+			Role:        b.Role,
+			OperatorId:  b.OperatorID,
+			HostId:      b.HostID,
+			Verified:    b.Verified,
+			Revoked:     b.Revoked,
+			Attestation: toFariAttestationSummary(b.Attestation),
+		})
 	}
-	in.ExpiresAtUTC = earliestNonEmptyUTC(expiryCandidates...)
-	return in, nil
+	res, err := farireceipt.TryNormalizeQuorumReceipt(farireceipt.QuorumReportInput{
+		Schema:               rep.Schema,
+		Verdict:              rep.Verdict,
+		Method:               rep.Method,
+		MethodPolicySha256:   rep.MethodPolicySHA256,
+		CapsuleSha256:        rep.CapsuleSHA256,
+		SourceRevision:       rep.SourceRevision,
+		RecipeDigest:         rep.RecipeDigest,
+		AgreedArtifactSha256: rep.AgreedArtifactSHA,
+		Builders:             builders,
+	})
+	return evalFariNormalizedReceipt(res, err)
 }
 
 func parseNectereReceipt(raw []byte) (SpeculumReceiptInput, error) {
@@ -201,8 +182,6 @@ func parseNectereReceipt(raw []byte) (SpeculumReceiptInput, error) {
 		ArtifactSHA256 string `json:"artifact_sha256"`
 		SourceRevision string `json:"source_revision"`
 		RecipeDigest   string `json:"recipe_digest"`
-		SignerID       string `json:"signer_id"`
-		SignerEd25519  string `json:"signer_ed25519_sha256"`
 		ExpiresAtUTC   string `json:"expires_at_utc"`
 	}
 	var rec struct {
@@ -258,56 +237,63 @@ func parseNectereReceipt(raw []byte) (SpeculumReceiptInput, error) {
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return SpeculumReceiptInput{}, fmt.Errorf("%w: decode nectere receipt: %v", ErrInvalidInput, err)
 	}
-
-	var ownerArt, ownerSrc, ownerRec, ownerExp string
-	if rec.Evidence.Owner != nil {
-		ownerArt = rec.Evidence.Owner.Payload.ArtifactName
-		ownerSrc = rec.Evidence.Owner.Payload.SourceRevision
-		ownerRec = rec.Evidence.Owner.Payload.RecipeDigest
-		ownerExp = rec.Evidence.Owner.Payload.ExpiresAtUTC
-	}
-	var witnessArt, witnessExp string
-	if rec.Evidence.Witness != nil {
-		witnessArt = rec.Evidence.Witness.Payload.ArtifactName
-		witnessExp = rec.Evidence.Witness.Payload.ExpiresAtUTC
-	}
-
-	in := SpeculumReceiptInput{
-		Schema:             firstNonEmpty(rec.Schema, nectereReceiptSchema),
-		ArtifactName:       firstNonEmpty(ownerArt, witnessArt),
-		ArtifactSHA256:     firstNonEmpty(rec.Result.AgreedArtifactSHA, rec.Result.OwnerSHA256, rec.Result.WitnessSHA256),
-		CapsuleSHA256:      firstNonEmpty(rec.CapsuleSHA256, rec.Result.CapsuleSHA256, rec.Evidence.CapsuleSHA256),
-		SourceRevision:     firstNonEmpty(rec.Result.SourceRevision, ownerSrc, rec.Policy.Inputs.SourceSHA256),
-		SourceSHA256:       rec.Policy.Inputs.SourceSHA256,
-		RecipeDigest:       firstNonEmpty(rec.Result.RecipeDigest, ownerRec, rec.Policy.Inputs.RecipeSHA256),
-		Verdict:            firstNonEmpty(rec.Verdict, rec.Result.Verdict),
-		VerificationMethod: firstNonEmpty(rec.Method, rec.Result.Method, rec.Policy.Method, "byte"),
-		MethodPolicySHA256: firstNonEmpty(rec.MethodPolicySHA256, rec.Result.MethodPolicySHA256, rec.Policy.MethodPolicySHA256),
-		ExpiresAtUTC:       earliestNonEmptyUTC(ownerExp, witnessExp),
-	}
-	if in.ArtifactSHA256 == "" && rec.Evidence.Owner != nil {
-		in.ArtifactSHA256 = rec.Evidence.Owner.Payload.ArtifactSHA256
-	}
+	var parties []farireceipt.IdentityInput
 	if rec.Policy.Quorum != nil {
 		for _, b := range rec.Policy.Quorum.Builders {
-			in.Signers = append(in.Signers, identityFromNexPublic(b.BuilderID, b.Role, "", b.Key, b.OperatorID, b.HostID))
+			parties = append(parties, toFariIdentity(identityFromNexPublic(b.BuilderID, b.Role, "", b.Key, b.OperatorID, b.HostID)))
 		}
 	} else {
-		parties := []struct {
+		for _, p := range []struct {
 			role string
 			id   string
 			key  NexPublic
 		}{
 			{"owner", rec.Policy.OwnerID, rec.Policy.Pair.Owner},
 			{"witness", rec.Policy.WitnessID, rec.Policy.Pair.Witness},
-		}
-		for _, party := range parties {
-			if party.id != "" || len(party.key.Signing) > 0 {
-				in.Signers = append(in.Signers, identityFromNexPublic(party.role, party.role, party.id, party.key, "", ""))
+		} {
+			if p.id != "" || len(p.key.Signing) > 0 {
+				parties = append(parties, toFariIdentity(identityFromNexPublic(p.role, p.role, p.id, p.key, "", "")))
 			}
 		}
 	}
-	return in, nil
+	inp := farireceipt.NectereReceiptInput{
+		Schema:                   rec.Schema,
+		Method:                   rec.Method,
+		MethodPolicySha256:       rec.MethodPolicySHA256,
+		CapsuleSha256:            rec.CapsuleSHA256,
+		Verdict:                  rec.Verdict,
+		PolicySourceSha256:       rec.Policy.Inputs.SourceSHA256,
+		PolicyRecipeSha256:       rec.Policy.Inputs.RecipeSHA256,
+		PolicyMethod:             rec.Policy.Method,
+		PolicyMethodPolicySha256: rec.Policy.MethodPolicySHA256,
+		HasQuorum:                rec.Policy.Quorum != nil,
+		Parties:                  parties,
+		HasOwnerEv:               rec.Evidence.Owner != nil,
+		HasWitnessEv:             rec.Evidence.Witness != nil,
+		EvidenceCapsuleSha256:    rec.Evidence.CapsuleSHA256,
+		ResultVerdict:            rec.Result.Verdict,
+		ResultMethod:             rec.Result.Method,
+		ResultMethodPolicySha256: rec.Result.MethodPolicySHA256,
+		ResultCapsuleSha256:      rec.Result.CapsuleSHA256,
+		ResultOwnerSha256:        rec.Result.OwnerSHA256,
+		ResultWitnessSha256:      rec.Result.WitnessSHA256,
+		ResultAgreedArtifactSha:  rec.Result.AgreedArtifactSHA,
+		ResultSourceRevision:     rec.Result.SourceRevision,
+		ResultRecipeDigest:       rec.Result.RecipeDigest,
+	}
+	if rec.Evidence.Owner != nil {
+		inp.OwnerArtifactName = rec.Evidence.Owner.Payload.ArtifactName
+		inp.OwnerArtifactSha256 = rec.Evidence.Owner.Payload.ArtifactSHA256
+		inp.OwnerSourceRevision = rec.Evidence.Owner.Payload.SourceRevision
+		inp.OwnerRecipeDigest = rec.Evidence.Owner.Payload.RecipeDigest
+		inp.OwnerExpiresAtUtc = rec.Evidence.Owner.Payload.ExpiresAtUTC
+	}
+	if rec.Evidence.Witness != nil {
+		inp.WitnessArtifactName = rec.Evidence.Witness.Payload.ArtifactName
+		inp.WitnessExpiresAtUtc = rec.Evidence.Witness.Payload.ExpiresAtUTC
+	}
+	res, err := farireceipt.TryNormalizeNectereReceipt(inp)
+	return evalFariNormalizedReceipt(res, err)
 }
 
 func identityFromNexPublic(builderID, role, fallbackID string, key NexPublic, operatorID, hostID string) SpeculumIdentityInput {
@@ -330,281 +316,89 @@ func identityFromNexPublic(builderID, role, fallbackID string, key NexPublic, op
 }
 
 func buildReceiptInputFromCapsule(p parsedCapsule) (SpeculumReceiptInput, error) {
-	in := SpeculumReceiptInput{
-		Schema:             speculumCapsuleSchema,
-		ClaimPrefix:        sanitizeIDToken(p.Manifest.CapsuleID),
-		CapsuleSHA256:      p.CapsuleSHA256,
-		SourceRevision:     p.Manifest.SourceRevision,
-		RecipeDigest:       p.Manifest.RecipeDigest,
-		Verdict:            p.Manifest.Verdict,
-		VerificationMethod: strings.ToLower(p.Manifest.Method),
-		MethodPolicySHA256: p.Manifest.MethodPolicySHA256,
-		ExpiresAtUTC:       earliestNonEmptyUTC(p.Manifest.ExpiresAtUTC, p.SealHeader.ExpiresAtUTC),
+	asm := farireceipt.CapsuleReceiptAssembleInput{
+		CapsuleId:              p.Manifest.CapsuleID,
+		CapsuleSha256:          p.CapsuleSHA256,
+		SourceRevision:         p.Manifest.SourceRevision,
+		RecipeDigest:           p.Manifest.RecipeDigest,
+		Verdict:                p.Manifest.Verdict,
+		Method:                 p.Manifest.Method,
+		MethodPolicySha256:     p.Manifest.MethodPolicySHA256,
+		ManifestExpiresAtUtc:   p.Manifest.ExpiresAtUTC,
+		SealExpiresAtUtc:       p.SealHeader.ExpiresAtUTC,
+		SealSignerId:           p.SealHeader.SignerID,
+		SealSignerEd25519Sha256: p.SealHeader.SignerEd25519SHA256,
 	}
-
 	if compBytes, ok := p.Files["verdict/comparison.json"]; ok {
-		compIn, err := parseReceiptInputJSON(compBytes)
-		if err != nil {
-			return SpeculumReceiptInput{}, fmt.Errorf("%w: invalid verdict/comparison.json: %v", ErrTamperedCapsule, err)
-		}
-		if compIn.Verdict != p.Manifest.Verdict {
-			return SpeculumReceiptInput{}, fmt.Errorf("%w: verdict/comparison.json verdict %q disagrees with manifest %q", ErrTamperedCapsule, compIn.Verdict, p.Manifest.Verdict)
-		}
-		if compIn.SourceRevision != "" && p.Manifest.SourceRevision != "" && compIn.SourceRevision != p.Manifest.SourceRevision {
-			return SpeculumReceiptInput{}, fmt.Errorf("%w: verdict/comparison.json source_revision mismatch", ErrTamperedCapsule)
-		}
-		if compIn.RecipeDigest != "" && p.Manifest.RecipeDigest != "" && compIn.RecipeDigest != p.Manifest.RecipeDigest {
-			return SpeculumReceiptInput{}, fmt.Errorf("%w: verdict/comparison.json recipe_digest mismatch", ErrTamperedCapsule)
-		}
-		if compIn.VerificationMethod != "" && p.Manifest.Method != "" && compIn.VerificationMethod != strings.ToLower(p.Manifest.Method) {
-			return SpeculumReceiptInput{}, fmt.Errorf("%w: verdict/comparison.json method mismatch", ErrTamperedCapsule)
-		}
-		in.ArtifactName = compIn.ArtifactName
-		in.ArtifactSHA256 = compIn.ArtifactSHA256
-		in.ToolchainDigest = firstNonEmpty(in.ToolchainDigest, compIn.ToolchainDigest)
-		in.TestSuiteDigest = firstNonEmpty(in.TestSuiteDigest, compIn.TestSuiteDigest)
-		if len(compIn.EnvironmentClaims) > 0 {
-			in.EnvironmentClaims = compIn.EnvironmentClaims
-		}
-		in.Signers = append(in.Signers, compIn.Signers...)
-		if compIn.ExpiresAtUTC != "" {
-			in.ExpiresAtUTC = earliestNonEmptyUTC(in.ExpiresAtUTC, compIn.ExpiresAtUTC)
+		asm.HasComparison = true
+		compIn, compErr := parseReceiptInputJSON(compBytes)
+		if compErr != nil {
+			asm.Comparison = farireceipt.NormalizedReceipt{Ok: false, Message: compErr.Error()}
+		} else {
+			asm.Comparison = speculumInputToFariNormalized(compIn)
 		}
 	}
-
 	if methodBytes, ok := p.Files["policy/method.json"]; ok {
-		if err := extractCapsuleMethodPolicy(&in, methodBytes); err != nil {
-			return SpeculumReceiptInput{}, err
+		var mp struct {
+			Behavioral *struct {
+				InputVectorSHA256 string `json:"input_vector_sha256"`
+			} `json:"behavioral"`
+			Environment *struct {
+				GOOS            string `json:"goos"`
+				GOARCH          string `json:"goarch"`
+				CompilerDigest  string `json:"compiler_digest"`
+				ToolchainDigest string `json:"toolchain_digest"`
+				SysrootDigest   string `json:"sysroot_digest"`
+			} `json:"environment"`
+		}
+		if err := json.Unmarshal(methodBytes, &mp); err != nil {
+			return SpeculumReceiptInput{}, fmt.Errorf("%w: invalid policy/method.json: %v", ErrTamperedCapsule, err)
+		}
+		if mp.Behavioral != nil {
+			asm.MethodBehavioralSha256 = mp.Behavioral.InputVectorSHA256
+		}
+		if mp.Environment != nil {
+			asm.MethodEnvToolchain = mp.Environment.ToolchainDigest
+			asm.MethodEnvGoos = mp.Environment.GOOS
+			asm.MethodEnvGoarch = mp.Environment.GOARCH
+			asm.MethodEnvCompiler = mp.Environment.CompilerDigest
+			asm.MethodEnvSysroot = mp.Environment.SysrootDigest
 		}
 	}
-
 	if quorumBytes, ok := p.Files["policy/quorum.json"]; ok {
-		if err := extractCapsuleQuorumSigners(&in, quorumBytes); err != nil {
-			return SpeculumReceiptInput{}, err
+		var qp struct {
+			Builders []struct {
+				BuilderID  string    `json:"builder_id"`
+				Role       string    `json:"role"`
+				Key        NexPublic `json:"key"`
+				OperatorID string    `json:"operator_id"`
+				HostID     string    `json:"host_id"`
+			} `json:"builders"`
+		}
+		if err := json.Unmarshal(quorumBytes, &qp); err != nil {
+			return SpeculumReceiptInput{}, fmt.Errorf("%w: invalid policy/quorum.json: %v", ErrTamperedCapsule, err)
+		}
+		for _, b := range qp.Builders {
+			asm.QuorumSigners = append(asm.QuorumSigners, toFariIdentity(identityFromNexPublic(b.BuilderID, b.Role, "", b.Key, b.OperatorID, b.HostID)))
 		}
 	}
-
-	if err := extractCapsuleAttestations(&in, p.Files); err != nil {
-		return SpeculumReceiptInput{}, err
-	}
-	extractCapsuleInteropDeps(&in, p.Files)
-
-	hasSealer := false
-	for _, s := range in.Signers {
-		if s.SignerID == p.SealHeader.SignerID {
-			hasSealer = true
-			break
+	attPaths := make([]string, 0)
+	for path := range p.Files {
+		if strings.HasPrefix(path, "attestations/") && strings.HasSuffix(path, ".json") {
+			attPaths = append(attPaths, path)
 		}
 	}
-	if !hasSealer && p.SealHeader.SignerID != "" {
-		in.Signers = append(in.Signers, SpeculumIdentityInput{
-			BuilderID:     "capsule-sealer",
-			Role:          "sealer",
-			SignerID:      p.SealHeader.SignerID,
-			Ed25519SHA256: p.SealHeader.SignerEd25519SHA256,
-		})
-	}
-
-	if in.ArtifactSHA256 == "" {
-		for _, e := range p.Manifest.Entries {
-			if strings.HasPrefix(e.Path, "artifacts/") {
-				if in.ArtifactName == "" {
-					in.ArtifactName = strings.TrimPrefix(e.Path, "artifacts/")
-				}
-				in.ArtifactSHA256 = e.SHA256
-				break
-			}
-		}
-	}
-	return in, nil
-}
-
-func extractCapsuleMethodPolicy(in *SpeculumReceiptInput, methodBytes []byte) error {
-	var mp struct {
-		Behavioral *struct {
-			InputVectorSHA256 string `json:"input_vector_sha256"`
-		} `json:"behavioral"`
-		Environment *struct {
-			GOOS            string `json:"goos"`
-			GOARCH          string `json:"goarch"`
-			CompilerDigest  string `json:"compiler_digest"`
-			ToolchainDigest string `json:"toolchain_digest"`
-			SysrootDigest   string `json:"sysroot_digest"`
-		} `json:"environment"`
-	}
-	if err := json.Unmarshal(methodBytes, &mp); err != nil {
-		return fmt.Errorf("%w: invalid policy/method.json: %v", ErrTamperedCapsule, err)
-	}
-	if mp.Behavioral != nil && mp.Behavioral.InputVectorSHA256 != "" && in.TestSuiteDigest == "" {
-		in.TestSuiteDigest = mp.Behavioral.InputVectorSHA256
-		in.TestSuiteName = "behavioral-vector"
-	}
-	if mp.Environment != nil {
-		if mp.Environment.ToolchainDigest != "" && in.ToolchainDigest == "" {
-			in.ToolchainDigest = mp.Environment.ToolchainDigest
-		}
-		if in.EnvironmentClaims == nil {
-			in.EnvironmentClaims = make(map[string]string)
-		}
-		if mp.Environment.GOOS != "" {
-			in.EnvironmentClaims["goos"] = mp.Environment.GOOS
-		}
-		if mp.Environment.GOARCH != "" {
-			in.EnvironmentClaims["goarch"] = mp.Environment.GOARCH
-		}
-		if mp.Environment.CompilerDigest != "" {
-			in.EnvironmentClaims["compiler_digest"] = mp.Environment.CompilerDigest
-		}
-		if mp.Environment.SysrootDigest != "" {
-			in.EnvironmentClaims["sysroot_digest"] = mp.Environment.SysrootDigest
-		}
-	}
-	return nil
-}
-
-func extractCapsuleQuorumSigners(in *SpeculumReceiptInput, quorumBytes []byte) error {
-	var qp struct {
-		Builders []struct {
-			BuilderID  string    `json:"builder_id"`
-			Role       string    `json:"role"`
-			Key        NexPublic `json:"key"`
-			OperatorID string    `json:"operator_id"`
-			HostID     string    `json:"host_id"`
-		} `json:"builders"`
-	}
-	if err := json.Unmarshal(quorumBytes, &qp); err != nil {
-		return fmt.Errorf("%w: invalid policy/quorum.json: %v", ErrTamperedCapsule, err)
-	}
-	seenSigners := make(map[string]struct{}, len(in.Signers))
-	for _, s := range in.Signers {
-		if s.SignerID != "" {
-			seenSigners[s.SignerID] = struct{}{}
-		}
-	}
-	for _, b := range qp.Builders {
-		s := identityFromNexPublic(b.BuilderID, b.Role, "", b.Key, b.OperatorID, b.HostID)
-		if _, exists := seenSigners[s.SignerID]; exists {
-			continue
-		}
-		seenSigners[s.SignerID] = struct{}{}
-		in.Signers = append(in.Signers, s)
-	}
-	return nil
-}
-
-func addSummarySigner(dst *[]SpeculumIdentityInput, s jsonAttestationSummary, defaultRole string) {
-	if s.SignerID == "" && s.SignerEd25519Hash == "" && s.BuilderLabel == "" {
-		return
-	}
-	for _, existing := range *dst {
-		if s.SignerID != "" && existing.SignerID == s.SignerID {
-			return
-		}
-	}
-	*dst = append(*dst, SpeculumIdentityInput{
-		BuilderID:     s.BuilderLabel,
-		Role:          defaultRole,
-		SignerID:      s.SignerID,
-		Ed25519SHA256: s.SignerEd25519Hash,
-		OperatorID:    s.OperatorID,
-		HostID:        s.HostID,
-	})
-}
-
-func applyMethodEvidence(in *SpeculumReceiptInput, ev *jsonMethodEvidence) {
-	if ev == nil {
-		return
-	}
-	if ev.ToolchainDigest != "" && in.ToolchainDigest == "" {
-		in.ToolchainDigest = ev.ToolchainDigest
-	}
-	if ev.BehavioralTranscriptSHA256 != "" && in.TestSuiteDigest == "" {
-		in.TestSuiteDigest = ev.BehavioralTranscriptSHA256
-		in.TestSuiteName = "behavioral-transcript"
-	}
-	if len(ev.EnvironmentClaims) > 0 {
-		if in.EnvironmentClaims == nil {
-			in.EnvironmentClaims = make(map[string]string, len(ev.EnvironmentClaims))
-		}
-		for _, ec := range ev.EnvironmentClaims {
-			if ec.Key != "" {
-				in.EnvironmentClaims[ec.Key] = ec.Value
-			}
-		}
-	}
-}
-
-func extractCapsuleAttestations(in *SpeculumReceiptInput, files map[string][]byte) error {
-	paths := make([]string, 0)
-	for p := range files {
-		if strings.HasPrefix(p, "attestations/") && strings.HasSuffix(p, ".json") {
-			paths = append(paths, p)
-		}
-	}
-	slices.Sort(paths)
-	for _, p := range paths {
+	slices.Sort(attPaths)
+	for _, path := range attPaths {
 		var env struct {
-			Payload struct {
-				ArtifactName      string              `json:"artifact_name"`
-				ArtifactSHA256    string              `json:"artifact_sha256"`
-				BuilderLabel      string              `json:"builder_label"`
-				SignerID          string              `json:"signer_id"`
-				SignerEd25519Hash string              `json:"signer_ed25519_sha256"`
-				ExpiresAtUTC      string              `json:"expires_at_utc"`
-				OperatorID        string              `json:"operator_id"`
-				HostID            string              `json:"host_id"`
-				MethodEvidence    *jsonMethodEvidence `json:"method_evidence"`
-			} `json:"payload"`
+			Payload jsonAttestationSummary `json:"payload"`
 		}
-		if err := json.Unmarshal(files[p], &env); err != nil {
-			return fmt.Errorf("%w: invalid attestation %s: %v", ErrTamperedCapsule, p, err)
+		if err := json.Unmarshal(p.Files[path], &env); err != nil {
+			return SpeculumReceiptInput{}, fmt.Errorf("%w: invalid attestation %s: %v", ErrTamperedCapsule, path, err)
 		}
-		if in.ArtifactName == "" {
-			in.ArtifactName = env.Payload.ArtifactName
-		}
-		if in.ArtifactSHA256 == "" {
-			in.ArtifactSHA256 = env.Payload.ArtifactSHA256
-		}
-		if env.Payload.ExpiresAtUTC != "" {
-			in.ExpiresAtUTC = earliestNonEmptyUTC(in.ExpiresAtUTC, env.Payload.ExpiresAtUTC)
-		}
-		addSummarySigner(&in.Signers, jsonAttestationSummary{
-			SignerID:          env.Payload.SignerID,
-			SignerEd25519Hash: env.Payload.SignerEd25519Hash,
-			BuilderLabel:      env.Payload.BuilderLabel,
-			OperatorID:        env.Payload.OperatorID,
-			HostID:            env.Payload.HostID,
-		}, "builder")
-		applyMethodEvidence(in, env.Payload.MethodEvidence)
+		asm.Attestations = append(asm.Attestations, toFariAttestationSummary(env.Payload))
 	}
-	return nil
-}
-
-func extractCapsuleInteropDeps(in *SpeculumReceiptInput, files map[string][]byte) {
-	seen := make(map[string]struct{}, len(in.Dependencies))
-	for _, d := range in.Dependencies {
-		seen[d.Name+":"+d.SHA256] = struct{}{}
-	}
-	addDep := func(name, shaRaw string) {
-		shaNorm, err := NormalizeSHA256(shaRaw)
-		if err != nil || name == "" {
-			return
-		}
-		if in.ArtifactSHA256 != "" && strings.EqualFold(in.ArtifactSHA256, shaNorm) {
-			return
-		}
-		key := name + ":" + shaNorm
-		if _, ok := seen[key]; ok {
-			return
-		}
-		seen[key] = struct{}{}
-		in.Dependencies = append(in.Dependencies, SpeculumDependencyInput{
-			Name:   name,
-			SHA256: shaNorm,
-		})
-	}
-
-	if cdxBytes, ok := files["interop/cyclonedx-1.6.json"]; ok {
+	if cdxBytes, ok := p.Files["interop/cyclonedx-1.6.json"]; ok {
 		var cdx struct {
 			Components []struct {
 				Name   string `json:"name"`
@@ -618,14 +412,14 @@ func extractCapsuleInteropDeps(in *SpeculumReceiptInput, files map[string][]byte
 			for _, comp := range cdx.Components {
 				for _, h := range comp.Hashes {
 					if strings.EqualFold(h.Alg, "SHA-256") || strings.EqualFold(h.Alg, "SHA256") {
-						addDep(comp.Name, h.Content)
+						asm.InteropDeps = append(asm.InteropDeps, farireceipt.DepInput{Name: comp.Name, Sha256: h.Content})
 						break
 					}
 				}
 			}
 		}
 	}
-	if spdxBytes, ok := files["interop/spdx-2.3.json"]; ok {
+	if spdxBytes, ok := p.Files["interop/spdx-2.3.json"]; ok {
 		var spdx struct {
 			Packages []struct {
 				Name      string `json:"name"`
@@ -639,11 +433,146 @@ func extractCapsuleInteropDeps(in *SpeculumReceiptInput, files map[string][]byte
 			for _, pkg := range spdx.Packages {
 				for _, cs := range pkg.Checksums {
 					if strings.EqualFold(cs.Algorithm, "SHA256") || strings.EqualFold(cs.Algorithm, "SHA-256") {
-						addDep(pkg.Name, cs.ChecksumValue)
+						asm.InteropDeps = append(asm.InteropDeps, farireceipt.DepInput{Name: pkg.Name, Sha256: cs.ChecksumValue})
 						break
 					}
 				}
 			}
 		}
 	}
+	for _, e := range p.Manifest.Entries {
+		if strings.HasPrefix(e.Path, "artifacts/") {
+			asm.FirstArtifactPath = strings.TrimPrefix(e.Path, "artifacts/")
+			asm.FirstArtifactSha256 = e.SHA256
+			break
+		}
+	}
+	res, err := farireceipt.TryAssembleCapsuleReceipt(asm)
+	return evalFariNormalizedReceipt(res, err)
+}
+
+func toFariAttestationSummary(s jsonAttestationSummary) farireceipt.AttestationSummaryInput {
+	var me farireceipt.MethodEvidenceInput
+	if s.MethodEvidence != nil {
+		me.Present = true
+		me.BehavioralTranscriptSha256 = s.MethodEvidence.BehavioralTranscriptSHA256
+		me.ToolchainDigest = s.MethodEvidence.ToolchainDigest
+		me.ProvenanceDigest = s.MethodEvidence.ProvenanceDigest
+		for _, ec := range s.MethodEvidence.EnvironmentClaims {
+			if ec.Key != "" {
+				me.EnvClaims = append(me.EnvClaims, farireceipt.EnvKV{Key: ec.Key, Val: ec.Value})
+			}
+		}
+	}
+	return farireceipt.AttestationSummaryInput{
+		Verified:            s.Verified,
+		SignerId:            s.SignerID,
+		SignerEd25519Sha256: s.SignerEd25519Hash,
+		BuilderLabel:        s.BuilderLabel,
+		ArtifactName:        s.ArtifactName,
+		ArtifactSha256:      s.ArtifactSHA256,
+		SourceRevision:      s.SourceRevision,
+		RecipeDigest:        s.RecipeDigest,
+		CreatedAtUtc:        s.CreatedAtUTC,
+		ExpiresAtUtc:        s.ExpiresAtUTC,
+		Method:              s.Method,
+		MethodPolicySha256:  s.MethodPolicySHA,
+		OperatorId:          s.OperatorID,
+		HostId:              s.HostID,
+		MethodEvidence:      me,
+	}
+}
+
+func toFariIdentity(s SpeculumIdentityInput) farireceipt.IdentityInput {
+	return farireceipt.IdentityInput{
+		BuilderId:     s.BuilderID,
+		Role:          s.Role,
+		SignerId:      s.SignerID,
+		Ed25519Sha256: s.Ed25519SHA256,
+		OperatorId:    s.OperatorID,
+		HostId:        s.HostID,
+		Revoked:       s.Revoked,
+	}
+}
+
+func speculumInputToFariNormalized(in SpeculumReceiptInput) farireceipt.NormalizedReceipt {
+	out := farireceipt.NormalizedReceipt{
+		Ok:                 true,
+		Schema:             in.Schema,
+		ClaimPrefix:        in.ClaimPrefix,
+		ArtifactName:       in.ArtifactName,
+		ArtifactSha256:     in.ArtifactSHA256,
+		CapsuleSha256:      in.CapsuleSHA256,
+		SourceRevision:     in.SourceRevision,
+		SourceSha256:       in.SourceSHA256,
+		RecipeDigest:       in.RecipeDigest,
+		ToolchainDigest:    in.ToolchainDigest,
+		TestSuiteDigest:    in.TestSuiteDigest,
+		TestSuiteName:      in.TestSuiteName,
+		Verdict:            in.Verdict,
+		VerificationMethod: in.VerificationMethod,
+		MethodPolicySha256: in.MethodPolicySHA256,
+		ExpiresAtUtc:       in.ExpiresAtUTC,
+	}
+	for k, v := range in.EnvironmentClaims {
+		out.EnvClaims = append(out.EnvClaims, farireceipt.EnvKV{Key: k, Val: v})
+	}
+	for _, d := range in.Dependencies {
+		out.Dependencies = append(out.Dependencies, farireceipt.DepInput{
+			Name: d.Name, ClaimId: d.ClaimID, Sha256: d.SHA256, Author: d.Author,
+		})
+	}
+	for _, s := range in.Signers {
+		out.Signers = append(out.Signers, toFariIdentity(s))
+	}
+	return out
+}
+
+func evalFariNormalizedReceipt(res farireceipt.NormalizedReceipt, callErr error) (SpeculumReceiptInput, error) {
+	if callErr != nil {
+		return SpeculumReceiptInput{}, fmt.Errorf("%w: %v", ErrInvalidInput, callErr)
+	}
+	if !res.Ok {
+		return SpeculumReceiptInput{}, mapFariReasonErr(res.Reason, res.Message)
+	}
+	return fariNormalizedToSpeculumInput(res), nil
+}
+
+func fariNormalizedToSpeculumInput(nr farireceipt.NormalizedReceipt) SpeculumReceiptInput {
+	in := SpeculumReceiptInput{
+		Schema:             nr.Schema,
+		ClaimPrefix:        nr.ClaimPrefix,
+		ArtifactName:       nr.ArtifactName,
+		ArtifactSHA256:     nr.ArtifactSha256,
+		CapsuleSHA256:      nr.CapsuleSha256,
+		SourceRevision:     nr.SourceRevision,
+		SourceSHA256:       nr.SourceSha256,
+		RecipeDigest:       nr.RecipeDigest,
+		ToolchainDigest:    nr.ToolchainDigest,
+		TestSuiteDigest:    nr.TestSuiteDigest,
+		TestSuiteName:      nr.TestSuiteName,
+		Verdict:            nr.Verdict,
+		VerificationMethod: nr.VerificationMethod,
+		MethodPolicySHA256: nr.MethodPolicySha256,
+		ExpiresAtUTC:       nr.ExpiresAtUtc,
+	}
+	if len(nr.EnvClaims) > 0 {
+		in.EnvironmentClaims = make(map[string]string, len(nr.EnvClaims))
+		for _, kv := range nr.EnvClaims {
+			in.EnvironmentClaims[kv.Key] = kv.Val
+		}
+	}
+	for _, d := range nr.Dependencies {
+		in.Dependencies = append(in.Dependencies, SpeculumDependencyInput{
+			Name: d.Name, ClaimID: d.ClaimId, SHA256: d.Sha256, Author: d.Author,
+		})
+	}
+	for _, s := range nr.Signers {
+		in.Signers = append(in.Signers, SpeculumIdentityInput{
+			BuilderID: s.BuilderId, Role: s.Role, SignerID: s.SignerId,
+			Ed25519SHA256: s.Ed25519Sha256, OperatorID: s.OperatorId,
+			HostID: s.HostId, Revoked: s.Revoked,
+		})
+	}
+	return in
 }

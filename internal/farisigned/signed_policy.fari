@@ -1,0 +1,249 @@
+fari 5
+
+export application farisigned
+
+profile
+    name "vestigium_signed_policy"
+    max_loop_steps 262144
+    max_alloc_bytes 67108864
+    max_call_depth 32
+end
+
+export record SignedOutcome
+    ok: Bool
+    code: Utf8<0, 64>
+    field: Utf8<0, 64>
+    detail: Utf8<0, 512>
+    domain: Utf8<0, 256>
+    idempotent_hit: Bool
+    want_revision: UInt64
+    want_previous: Utf8<0, 256>
+end
+
+pure fn ok_out() -> SignedOutcome
+    SignedOutcome { ok: true, code: "", field: "", detail: "", domain: "", idempotent_hit: false, want_revision: 0u64, want_previous: "" }
+end
+
+pure fn fail_out(c: Utf8<0, 64>, f: Utf8<0, 64>, d: Utf8<0, 512>) -> SignedOutcome
+    SignedOutcome { ok: false, code: c, field: f, detail: d, domain: "", idempotent_hit: false, want_revision: 0u64, want_previous: "" }
+end
+
+pure fn u64_str(n: UInt64) -> Utf8<0, 32>
+    if n == 0u64 then
+        "0"
+    else
+        repeat max_iters 24 with v: UInt64 = n, acc: Utf8<0, 32> = ""
+            if v == 0u64 then break acc end
+            let ch: Utf8<0, 4> = match v % 10u64
+                0u64 -> "0"
+                1u64 -> "1"
+                2u64 -> "2"
+                3u64 -> "3"
+                4u64 -> "4"
+                5u64 -> "5"
+                6u64 -> "6"
+                7u64 -> "7"
+                8u64 -> "8"
+                _ -> "9"
+            end
+            let r: Result<Utf8<0, 32>, Unit> = ch.concat(acc)
+            let nxt: Utf8<0, 32> = match r
+                Ok(s) -> s
+                Err(_) -> acc
+            end
+            continue(v / 10u64, nxt)
+        end
+    end
+end
+
+pure fn cat512(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+export pure fn evaluate_tip_dir(dir: Utf8<0, 1024>) -> SignedOutcome
+    if dir.trim().byte_len() == 0u64 then
+        fail_out("untrusted", "tip_dir", "tip store directory is required")
+    else
+        ok_out()
+    end
+end
+
+export pure fn validate_canonical_claim_meta(claim_id: Utf8<0, 512>, revision: UInt64) -> SignedOutcome
+    if claim_id.trim().byte_len() == 0u64 || revision == 0u64 then
+        fail_out("malformed", "claim", "claim ID and nonzero revision required")
+    else
+        ok_out()
+    end
+end
+
+export pure fn validate_tip_record(schema: Utf8<0, 128>, rec_graph: Utf8<0, 256>, rec_claim: Utf8<0, 256>, want_graph: Utf8<0, 256>, want_claim: Utf8<0, 256>, rev: UInt64, pkt_id: Utf8<0, 256>, raw_len: Int64, max_bytes: Int64) -> SignedOutcome
+    if raw_len > max_bytes then
+        fail_out("limit", "tip", "tip file exceeds limit")
+    else
+        if !str_eq(schema, "vestigium/signed-tip/v1") || !str_eq(rec_graph, want_graph) || !str_eq(rec_claim, want_claim) || rev == 0u64 || pkt_id.byte_len() == 0u64 then
+            fail_out("fork", "tip", "tip metadata mismatch")
+        else
+            ok_out()
+        end
+    end
+end
+
+export pure fn evaluate_revoked_tip(schema: Utf8<0, 128>, rec_graph: Utf8<0, 256>, target_graph: Utf8<0, 256>, revoked: Bool, reason: Utf8<0, 512>, pkt_id: Utf8<0, 256>) -> (Bool, Utf8<0, 512>)
+    if !str_eq(schema, "vestigium/signed-tip/v1") || !str_eq(rec_graph, target_graph) || !revoked then
+        (false, "")
+    else
+        if reason.byte_len() > 0u64 then (true, reason) else (true, cat512("revoked:", pkt_id)) end
+    end
+end
+
+export pure fn evaluate_create(claim_rev: UInt64, tip_exists: Bool) -> SignedOutcome
+    if claim_rev != 1u64 then
+        fail_out("wrong_context", "revision", "create requires revision 1")
+    else
+        if tip_exists then
+            fail_out("conflict", "tip", "claim tip already exists")
+        else
+            ok_out()
+        end
+    end
+end
+
+export pure fn evaluate_import_legacy(reviewed_by: Utf8<0, 512>, reason: Utf8<0, 512>, reviewed_at_valid: Bool, claim_rev: UInt64) -> SignedOutcome
+    if reviewed_by.trim().byte_len() == 0u64 || reason.trim().byte_len() == 0u64 then
+        fail_out("untrusted", "legacy_review", "explicit reviewed_by and reason required for legacy unsigned snapshot")
+    else
+        if !reviewed_at_valid then
+            fail_out("malformed", "reviewed_at_utc", "valid RFC3339Nano reviewed_at_utc required")
+        else
+            if claim_rev == 0u64 then
+                fail_out("malformed", "revision", "legacy claim revision must be >= 1")
+            else
+                ok_out()
+            end
+        end
+    end
+end
+
+export pure fn evaluate_replace(tip_exists: Bool, tip_revoked: Bool, tip_rev: UInt64, claim_rev: UInt64) -> SignedOutcome
+    if !tip_exists then
+        fail_out("wrong_context", "tip", "cannot replace uninitialized claim tip")
+    else
+        if tip_revoked then
+            fail_out("revoked", "claim", "claim is permanently tombstoned")
+        else
+            let want: UInt64 = tip_rev + 1u64
+            if claim_rev != want then
+                fail_out("conflict", "revision", cat512(cat512("expected revision ", u64_str(want)), cat512(", got ", u64_str(claim_rev))))
+            else
+                SignedOutcome { ..ok_out(), want_revision: want }
+            end
+        end
+    end
+end
+
+export pure fn evaluate_revoke(tip_exists: Bool, tip_revoked: Bool, tip_rev: UInt64) -> SignedOutcome
+    if !tip_exists then
+        fail_out("wrong_context", "tip", "cannot revoke uninitialized claim tip")
+    else
+        if tip_revoked then
+            fail_out("revoked", "claim", "claim is already tombstoned")
+        else
+            SignedOutcome { ..ok_out(), want_revision: tip_rev + 1u64 }
+        end
+    end
+end
+
+export pure fn evaluate_sign_options(has_view: Bool, now_zero: Bool, principal: Utf8<0, 512>, audience: Utf8<0, 512>, opt_domain: Utf8<0, 256>, view_domain: Utf8<0, 256>, exp_zero: Bool, lifetime_ns: Int64, has_time_policy: Bool, time_auth_cnt: Int64, op: Utf8<0, 32>, state_len: Int64, max_state_bytes: Int64) -> SignedOutcome
+    if !has_view || now_zero then
+        fail_out("untrusted", "view", "trust snapshot and non-zero now required")
+    else
+        if principal.trim().byte_len() == 0u64 || audience.trim().byte_len() == 0u64 then
+            fail_out("malformed", "context", "principal and audience required")
+        else
+            if exp_zero && lifetime_ns <= 0i64 then
+                fail_out("expired", "expires", "positive lifetime or expires required")
+            else
+                if !str_eq(op, "revoke") && (state_len <= 0i64 || state_len > max_state_bytes) then
+                    fail_out("malformed", "state", "invalid complete state bytes")
+                else
+                    let one_time_part: Bool = (has_time_policy && time_auth_cnt == 0i64) || (!has_time_policy && time_auth_cnt > 0i64)
+                    if one_time_part then
+                        fail_out("bad_time", "time_policy", "TimePolicy and TimeAuthorities must be supplied together")
+                    else
+                        let dom: Utf8<0, 256> = if opt_domain.byte_len() > 0u64 then opt_domain else view_domain end
+                        SignedOutcome { ..ok_out(), domain: dom }
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn evaluate_verify_precheck(has_view: Bool, now_zero: Bool, max_age_ns: Int64, opt_domain: Utf8<0, 256>, view_domain: Utf8<0, 256>, tip_exists: Bool, tip_revoked: Bool, tip_rev: UInt64, tip_packet_id: Utf8<0, 256>, history_hit: Bool, probe_rev_str: Utf8<0, 64>) -> SignedOutcome
+    if !has_view || now_zero || max_age_ns <= 0i64 then
+        fail_out("untrusted", "verify_opts", "view, non-zero now, and positive max_age required")
+    else
+        let dom: Utf8<0, 256> = if opt_domain.byte_len() > 0u64 then opt_domain else view_domain end
+        if history_hit then
+            SignedOutcome { ..ok_out(), domain: dom, idempotent_hit: true }
+        else
+            if tip_exists && tip_revoked then
+                fail_out("revoked", "claim", "claim is permanently tombstoned")
+            else
+                if tip_exists && str_eq(probe_rev_str, u64_str(tip_rev)) then
+                    fail_out("conflict", "revision", "conflicting packet for already-committed revision")
+                else
+                    let wr: UInt64 = if tip_exists then tip_rev + 1u64 else 1u64 end
+                    let wp: Utf8<0, 256> = if tip_exists then tip_packet_id else "" end
+                    SignedOutcome { ..ok_out(), domain: dom, want_revision: wr, want_previous: wp }
+                end
+            end
+        end
+    end
+end
+
+export pure fn evaluate_verify_postcheck(op: Utf8<0, 32>, decoded_ok: Bool, decoded_id: Utf8<0, 256>, decoded_rev: UInt64, want_claim_id: Utf8<0, 256>, want_rev: UInt64) -> SignedOutcome
+    if !str_eq(op, "revoke") && (!decoded_ok || !str_eq(decoded_id, want_claim_id) || decoded_rev != want_rev) then
+        fail_out("wrong_context", "state", "claim state does not match graph/claim/revision")
+    else
+        ok_out()
+    end
+end
+
+export pure fn evaluate_verify_graph_claim(tip_exists: Bool, tip_revoked: Bool, tip_rev: UInt64, tip_sha: Utf8<0, 128>, claim_rev: UInt64, actual_sha: Utf8<0, 128>) -> SignedOutcome
+    if !tip_exists then
+        fail_out("untrusted", "tip", "claim has no signed tip")
+    else
+        if tip_revoked then
+            fail_out("revoked", "claim", "claim is tombstoned in signed tip store")
+        else
+            if claim_rev < tip_rev then
+                fail_out("rollback", "revision", "mutable graph revision lags signed tip")
+            else
+                if claim_rev != tip_rev then
+                    fail_out("conflict", "revision", "mutable graph revision diverges from signed tip")
+                else
+                    if !str_eq(actual_sha, tip_sha) then
+                        fail_out("digest_mismatch", "state", "mutable graph claim bytes diverge from signed tip")
+                    else
+                        ok_out()
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn signed_policy_smoke_ok() -> Bool
+    let c1: SignedOutcome = evaluate_create(1u64, false)
+    let c2: SignedOutcome = evaluate_create(2u64, false)
+    let r1: SignedOutcome = evaluate_replace(true, false, 1u64, 2u64)
+    let r2: SignedOutcome = evaluate_replace(true, true, 1u64, 2u64)
+    let v1: SignedOutcome = evaluate_verify_precheck(true, false, 60000000000i64, "", "d", true, false, 2u64, "p2", false, "2")
+    let g1: SignedOutcome = evaluate_verify_graph_claim(true, false, 3u64, "abc", 2u64, "abc")
+    (c1.ok && !c2.ok && r1.ok && !r2.ok && !v1.ok && str_eq(v1.code, "conflict") && !g1.ok && str_eq(g1.code, "rollback"))
+end

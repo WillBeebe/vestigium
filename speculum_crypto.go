@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/WillBeebe/vestigium/internal/fariseal"
 )
 
 const (
@@ -253,38 +255,17 @@ type nexPacketCanonicalBody struct {
 	CreatedAtUTC   string `json:"created_at_utc"`
 }
 
-func verifyNexSignedPacket(pinned NexPublic, pkt NexSignedPacket) (string, error) {
-	if err := pinned.Validate(); err != nil {
-		return "", err
+func evalSealStatus(res fariseal.SealStatusOutcome, err error) error {
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrTamperedCapsule, err)
 	}
-	if pkt.Version != nexPacketVersion1 {
-		return "", fmt.Errorf("%w: unsupported packet version %d", ErrInvalidSignature, pkt.Version)
+	if !res.Ok {
+		return mapFariReasonErr(res.Reason, res.Message)
 	}
-	if !isValidNexID(pkt.StreamID) || !isValidNexID(pkt.AuthorID) {
-		return "", fmt.Errorf("%w: invalid stream_id or author_id", ErrInvalidSignature)
-	}
-	if pkt.AuthorID != pinned.ID() {
-		return "", fmt.Errorf("%w: packet author_id does not match pinned key", ErrInvalidSignature)
-	}
-	if !isValidNexPacketKind(pkt.Kind) {
-		return "", fmt.Errorf("%w: invalid packet kind %q", ErrInvalidSignature, pkt.Kind)
-	}
-	if pkt.TotalPackets > nexMaxStreamPackets || (pkt.TotalPackets > 0 && pkt.Seq >= pkt.TotalPackets) || (pkt.TotalPackets == 0 && pkt.Seq >= nexMaxStreamPackets) {
-		return "", fmt.Errorf("%w: invalid packet seq/total_packets", ErrInvalidSignature)
-	}
-	if len(pkt.PayloadBytes) > nexMaxPayloadBytes {
-		return "", fmt.Errorf("%w: packet payload exceeds %d bytes", ErrInvalidSignature, nexMaxPayloadBytes)
-	}
-	wantPayloadSHA := DigestBytes(pkt.PayloadBytes)
-	if subtle.ConstantTimeCompare([]byte(wantPayloadSHA), []byte(pkt.PayloadSHA256)) != 1 {
-		return "", fmt.Errorf("%w: packet payload_sha256 mismatch", ErrInvalidSignature)
-	}
-	if _, err := parseCanonicalUTC(pkt.CreatedAtUTC); err != nil {
-		return "", fmt.Errorf("%w: invalid packet created_at_utc: %v", ErrInvalidSignature, err)
-	}
-	if len(pkt.Signature) != ed25519.SignatureSize {
-		return "", fmt.Errorf("%w: invalid packet signature length", ErrInvalidSignature)
-	}
+	return nil
+}
+
+func nexPacketSignatureMsg(pkt NexSignedPacket) ([]byte, []byte, bool) {
 	body, err := json.Marshal(nexPacketCanonicalBody{
 		Version:        pkt.Version,
 		StreamID:       pkt.StreamID,
@@ -298,21 +279,12 @@ func verifyNexSignedPacket(pinned NexPublic, pkt NexSignedPacket) (string, error
 		CreatedAtUTC:   pkt.CreatedAtUTC,
 	})
 	if err != nil {
-		return "", fmt.Errorf("%w: marshal packet body: %v", ErrInvalidSignature, err)
+		return nil, nil, false
 	}
 	msg := make([]byte, 0, len(nexPacketSigDomain)+len(body))
 	msg = append(msg, nexPacketSigDomain...)
 	msg = append(msg, body...)
-	if !ed25519.Verify(pinned.Signing, msg, pkt.Signature) {
-		return "", fmt.Errorf("%w: packet Ed25519 signature verification failed", ErrInvalidSignature)
-	}
-
-	h := sha256.New()
-	_, _ = h.Write([]byte(nexPacketHashDomain))
-	_, _ = h.Write(body)
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write(pkt.Signature)
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return body, msg, true
 }
 
 func nexPacketGenesisHash(streamID, kind, authorID string) (string, error) {
@@ -363,33 +335,8 @@ type VerifiedRevocation struct {
 // VerifyRevocationRecord strictly verifies a speculum/revocation/v1 record
 // against caller-pinned revoker keys using pure stdlib cryptography.
 func VerifyRevocationRecord(rec RevocationRecord, pinnedKeys []NexPublic) (VerifiedRevocation, error) {
-	if rec.Schema != speculumRevocationSchema {
-		return VerifiedRevocation{}, fmt.Errorf("%w: unsupported revocation schema %q", ErrInvalidInput, rec.Schema)
-	}
-	if rec.Payload.Schema != speculumRevocationPaySchema {
-		return VerifiedRevocation{}, fmt.Errorf("%w: unsupported revocation payload schema %q", ErrInvalidInput, rec.Payload.Schema)
-	}
-	switch rec.Payload.TargetKind {
-	case "signer_id", "ed25519_sha256", "artifact_sha256", "recipe_digest", "capsule_sha256":
-	default:
-		return VerifiedRevocation{}, fmt.Errorf("%w: invalid revocation target_kind %q", ErrInvalidInput, rec.Payload.TargetKind)
-	}
-	normVal, err := NormalizeSHA256(rec.Payload.TargetValue)
-	if err != nil || normVal != rec.Payload.TargetValue {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation target_value must be 64 lowercase hex", ErrInvalidInput)
-	}
-	if _, err := validateAuthor(rec.Payload.Reason); err != nil {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation reason: %v", ErrInvalidInput, err)
-	}
-	effectiveAt, err := parseCanonicalUTC(rec.Payload.EffectiveAtUTC)
-	if err != nil {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation effective_at_utc: %v", ErrInvalidInput, err)
-	}
-	if len(pinnedKeys) == 0 {
-		return VerifiedRevocation{}, fmt.Errorf("%w: at least one pinned revoker key is required", ErrInvalidSignature)
-	}
-
 	var matched NexPublic
+	var matchedID string
 	found := false
 	for _, k := range pinnedKeys {
 		if err := k.Validate(); err != nil {
@@ -397,54 +344,77 @@ func VerifyRevocationRecord(rec RevocationRecord, pinnedKeys []NexPublic) (Verif
 		}
 		if k.ID() == rec.IssuerPublic.ID() && k.equalKeys(rec.IssuerPublic) {
 			matched = k
+			matchedID = k.ID()
 			found = true
 			break
 		}
 	}
-	if !found {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation issuer key not in pinned revoker keys", ErrInvalidSignature)
-	}
-	if rec.Payload.IssuerID != matched.ID() {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation payload issuer_id mismatch", ErrInvalidSignature)
-	}
-	if rec.Proof.Kind != "audit" || rec.Proof.Seq != 0 || rec.Proof.TotalPackets != 1 {
-		return VerifiedRevocation{}, fmt.Errorf("%w: invalid revocation proof packet framing", ErrInvalidSignature)
-	}
-	pktHash, err := verifyNexSignedPacket(matched, rec.Proof)
-	if err != nil {
-		return VerifiedRevocation{}, err
-	}
-	wantStreamID := "speculum/revocation/v1/" + rec.Proof.PayloadSHA256[:16]
-	if rec.Proof.StreamID != wantStreamID {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation proof stream_id mismatch", ErrInvalidSignature)
-	}
-	wantGenesis, err := nexPacketGenesisHash(wantStreamID, "audit", matched.ID())
-	if err != nil {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation genesis hash: %v", ErrInvalidSignature, err)
-	}
-	if subtle.ConstantTimeCompare([]byte(rec.Proof.PrevPacketHash), []byte(wantGenesis)) != 1 {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation prev_packet_hash mismatch", ErrInvalidSignature)
-	}
-	if err := validateCaseInsensitiveUniqueJSON(rec.Proof.PayloadBytes); err != nil {
-		return VerifiedRevocation{}, fmt.Errorf("%w: invalid revocation proof payload JSON: %v", ErrInvalidSignature, err)
+	pktPayloadSHA := DigestBytes(rec.Proof.PayloadBytes)
+	body, msg, msgOK := nexPacketSignatureMsg(rec.Proof)
+	sigOK := found && msgOK && len(rec.Proof.Signature) == ed25519.SignatureSize && ed25519.Verify(matched.Signing, msg, rec.Proof.Signature)
+	var wantGenesis string
+	if found && len(rec.Proof.PayloadSHA256) >= 16 {
+		wantStreamID := "speculum/revocation/v1/" + rec.Proof.PayloadSHA256[:16]
+		wantGenesis, _ = nexPacketGenesisHash(wantStreamID, "audit", matchedID)
 	}
 	var verifiedPayload RevocationPayload
-	dec := json.NewDecoder(bytes.NewReader(rec.Proof.PayloadBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&verifiedPayload); err != nil {
-		return VerifiedRevocation{}, fmt.Errorf("%w: decode revocation proof payload: %v", ErrInvalidSignature, err)
+	payloadMatches := false
+	if validateCaseInsensitiveUniqueJSON(rec.Proof.PayloadBytes) == nil {
+		dec := json.NewDecoder(bytes.NewReader(rec.Proof.PayloadBytes))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&verifiedPayload) == nil {
+			var trailing any
+			if dec.Decode(&trailing) == io.EOF && verifiedPayload == rec.Payload {
+				payloadMatches = true
+			}
+		}
 	}
-	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
-		return VerifiedRevocation{}, fmt.Errorf("%w: trailing bytes in revocation proof payload", ErrInvalidSignature)
+	res, err := fariseal.TryValidateRevocationRecord(fariseal.RevocationCheckInput{
+		Schema:                 rec.Schema,
+		PayloadSchema:          rec.Payload.Schema,
+		TargetKind:             rec.Payload.TargetKind,
+		TargetValue:            rec.Payload.TargetValue,
+		Reason:                 rec.Payload.Reason,
+		EffectiveAtUtc:         rec.Payload.EffectiveAtUTC,
+		IssuerId:               rec.Payload.IssuerID,
+		MatchedIssuerId:        matchedID,
+		PinnedKeysCount:        int64(len(pinnedKeys)),
+		IssuerMatched:          found,
+		PktVersion:             int64(rec.Proof.Version),
+		PktStreamId:            rec.Proof.StreamID,
+		PktKind:                rec.Proof.Kind,
+		PktSeq:                 rec.Proof.Seq,
+		PktTotalPackets:        rec.Proof.TotalPackets,
+		PktPrevHash:            rec.Proof.PrevPacketHash,
+		PktPayloadSha256:       rec.Proof.PayloadSHA256,
+		PktPayloadSha256Actual: pktPayloadSHA,
+		PktPayloadLen:          int64(len(rec.Proof.PayloadBytes)),
+		PktAuthorId:            rec.Proof.AuthorID,
+		PktCreatedAtUtc:        rec.Proof.CreatedAtUTC,
+		PktSigLen:              int64(len(rec.Proof.Signature)),
+		PktSigOk:               sigOK,
+		WantGenesisHash:        wantGenesis,
+		PayloadMatchesVerified: payloadMatches,
+	})
+	if err := evalSealStatus(res, err); err != nil {
+		return VerifiedRevocation{}, err
 	}
-	if verifiedPayload != rec.Payload {
-		return VerifiedRevocation{}, fmt.Errorf("%w: revocation payload does not match signed proof", ErrInvalidSignature)
+	effectiveAt, err := parseCanonicalUTC(rec.Payload.EffectiveAtUTC)
+	if err != nil {
+		return VerifiedRevocation{}, fmt.Errorf("%w: revocation effective_at_utc: %v", ErrInvalidInput, err)
 	}
+	if _, err := parseCanonicalUTC(rec.Proof.CreatedAtUTC); err != nil {
+		return VerifiedRevocation{}, fmt.Errorf("%w: invalid packet created_at_utc: %v", ErrInvalidSignature, err)
+	}
+	h := sha256.New()
+	_, _ = h.Write([]byte(nexPacketHashDomain))
+	_, _ = h.Write(body)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(rec.Proof.Signature)
 	return VerifiedRevocation{
 		Payload:     verifiedPayload,
 		EffectiveAt: effectiveAt,
-		PacketHash:  pktHash,
+		PacketHash:  hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
 
@@ -478,35 +448,28 @@ func VerifyFaris(farisBytes, expectedPayload []byte, pinnedKeys []NexPublic, now
 	if err != nil {
 		return FarisSignedHeader{}, err
 	}
-	if len(pinnedKeys) == 0 {
-		return FarisSignedHeader{}, fmt.Errorf("%w: pinned public key required to verify .faris seal", ErrInvalidSignature)
-	}
 	const minFarisLen = 8 + 2 + 2 + 4 + 8 + 64 + 32
-	if len(farisBytes) < minFarisLen || len(farisBytes) > maxFarisFileBytes {
-		return FarisSignedHeader{}, fmt.Errorf("%w: invalid .faris size %d", ErrTamperedCapsule, len(farisBytes))
+	if len(pinnedKeys) == 0 || len(farisBytes) < minFarisLen || len(farisBytes) > maxFarisFileBytes {
+		res, err := fariseal.TryValidateFarisFraming(int64(len(farisBytes)), false, 0, 0, 0, 0, false, false, int64(len(pinnedKeys)))
+		return FarisSignedHeader{}, evalSealStatus(res, err)
 	}
-	if string(farisBytes[:8]) != magicFaris {
-		return FarisSignedHeader{}, fmt.Errorf("%w: invalid .faris magic", ErrTamperedCapsule)
-	}
+	magicOK := string(farisBytes[:8]) == magicFaris
 	flags := binary.BigEndian.Uint16(farisBytes[8:10])
 	reserved := binary.BigEndian.Uint16(farisBytes[10:12])
-	if reserved != 0 || (flags != farisFlagEmbedded && flags != farisFlagDetached) {
-		return FarisSignedHeader{}, fmt.Errorf("%w: invalid .faris flags/reserved bits", ErrTamperedCapsule)
-	}
 	headerLen := binary.BigEndian.Uint32(farisBytes[12:16])
-	if headerLen == 0 || headerLen > maxFarisHeaderBytes || int(headerLen)+minFarisLen > len(farisBytes) {
-		return FarisSignedHeader{}, fmt.Errorf("%w: invalid .faris header length %d", ErrTamperedCapsule, headerLen)
+	if !magicOK || reserved != 0 || (flags != farisFlagEmbedded && flags != farisFlagDetached) ||
+		headerLen == 0 || headerLen > maxFarisHeaderBytes || int(headerLen)+minFarisLen > len(farisBytes) {
+		res, err := fariseal.TryValidateFarisFraming(int64(len(farisBytes)), magicOK, uint64(flags), uint64(reserved), uint64(headerLen), 0, false, false, int64(len(pinnedKeys)))
+		return FarisSignedHeader{}, evalSealStatus(res, err)
 	}
 	headerBytes := farisBytes[16 : 16+int(headerLen)]
 	pos := 16 + int(headerLen)
 	payloadLen := binary.BigEndian.Uint64(farisBytes[pos : pos+8])
 	pos += 8
-	if flags == farisFlagDetached && payloadLen != 0 {
-		return FarisSignedHeader{}, fmt.Errorf("%w: detached .faris must have payload_len == 0", ErrTamperedCapsule)
-	}
 	expectedTotal := uint64(pos) + payloadLen + 64 + 32
-	if payloadLen > maxFarisFileBytes || expectedTotal != uint64(len(farisBytes)) {
-		return FarisSignedHeader{}, fmt.Errorf("%w: .faris payload length mismatch", ErrTamperedCapsule)
+	if (flags == farisFlagDetached && payloadLen != 0) || payloadLen > maxFarisFileBytes || expectedTotal != uint64(len(farisBytes)) {
+		res, err := fariseal.TryValidateFarisFraming(int64(len(farisBytes)), magicOK, uint64(flags), uint64(reserved), uint64(headerLen), payloadLen, false, false, int64(len(pinnedKeys)))
+		return FarisSignedHeader{}, evalSealStatus(res, err)
 	}
 	embeddedPayload := farisBytes[pos : pos+int(payloadLen)]
 	pos += int(payloadLen)
@@ -515,8 +478,10 @@ func VerifyFaris(farisBytes, expectedPayload []byte, pinnedKeys []NexPublic, now
 	footer := farisBytes[pos : pos+32]
 
 	sum := sha256.Sum256(farisBytes[:len(farisBytes)-32])
-	if subtle.ConstantTimeCompare(sum[:], footer) != 1 {
-		return FarisSignedHeader{}, fmt.Errorf("%w: .faris footer SHA-256 mismatch", ErrTamperedCapsule)
+	footerMatch := subtle.ConstantTimeCompare(sum[:], footer) == 1
+	if !footerMatch {
+		res, err := fariseal.TryValidateFarisFraming(int64(len(farisBytes)), magicOK, uint64(flags), uint64(reserved), uint64(headerLen), payloadLen, false, false, int64(len(pinnedKeys)))
+		return FarisSignedHeader{}, evalSealStatus(res, err)
 	}
 
 	if err := validateCaseInsensitiveUniqueJSON(headerBytes); err != nil {
@@ -543,27 +508,36 @@ func VerifyFaris(farisBytes, expectedPayload []byte, pinnedKeys []NexPublic, now
 		return FarisSignedHeader{}, fmt.Errorf("%w: re-encode .faris header: %v", ErrTamperedCapsule, err)
 	}
 	canonUnescaped := bytes.TrimSuffix(unescapedBuf.Bytes(), []byte{'\n'})
-	if !bytes.Equal(headerBytes, canonEscaped) && !bytes.Equal(headerBytes, canonUnescaped) {
-		return FarisSignedHeader{}, fmt.Errorf("%w: non-canonical .faris header bytes", ErrTamperedCapsule)
+	canonHdrMatch := bytes.Equal(headerBytes, canonEscaped) || bytes.Equal(headerBytes, canonUnescaped)
+	if fres, err := fariseal.TryValidateFarisFraming(int64(len(farisBytes)), magicOK, uint64(flags), uint64(reserved), uint64(headerLen), payloadLen, footerMatch, canonHdrMatch, int64(len(pinnedKeys))); err != nil || !fres.Ok {
+		return FarisSignedHeader{}, evalSealStatus(fres, err)
 	}
-	if hdr.Schema != farisSchema {
-		return FarisSignedHeader{}, fmt.Errorf("%w: unexpected .faris schema %q", ErrTamperedCapsule, hdr.Schema)
-	}
-	if len(hdr.Labels) > maxFarisLabels {
-		return FarisSignedHeader{}, fmt.Errorf("%w: .faris labels exceed %d", ErrTamperedCapsule, maxFarisLabels)
-	}
-	switch hdr.ContentKind {
-	case "fari", "farib", "raw", "speculum-capsule", "attestation":
-	default:
-		return FarisSignedHeader{}, fmt.Errorf("%w: invalid .faris content_kind %q", ErrTamperedCapsule, hdr.ContentKind)
-	}
-	createdAt, err := parseCanonicalUTC(hdr.CreatedAtUTC)
-	if err != nil {
-		return FarisSignedHeader{}, fmt.Errorf("%w: .faris created_at_utc: %v", ErrTamperedCapsule, err)
-	}
+
+	createdAt, createdErr := parseCanonicalUTC(hdr.CreatedAtUTC)
+	var retInput fariseal.RetentionPolicyInput
 	if hdr.Retention != nil {
-		if err := validateRetentionPolicy(hdr.Retention, createdAt); err != nil {
-			return FarisSignedHeader{}, err
+		retInput.Present = true
+		retInput.Mode = hdr.Retention.Mode
+		retInput.MinRetainUntilUtc = hdr.Retention.MinRetainUntilUTC
+		retInput.MaxRetainUntilUtc = hdr.Retention.MaxRetainUntilUTC
+		retInput.DeleteAfterExpiry = hdr.Retention.DeleteAfterExpiry
+		if hdr.Retention.MinRetainUntilUTC != "" {
+			if mt, err := parseCanonicalUTC(hdr.Retention.MinRetainUntilUTC); err == nil {
+				retInput.MinSec, retInput.MinNsec, retInput.MinZero = mt.Unix(), int64(mt.Nanosecond()), mt.IsZero()
+			} else {
+				retInput.MinZero = true
+			}
+		} else {
+			retInput.MinZero = true
+		}
+		if hdr.Retention.MaxRetainUntilUTC != "" {
+			if mt, err := parseCanonicalUTC(hdr.Retention.MaxRetainUntilUTC); err == nil {
+				retInput.MaxSec, retInput.MaxNsec, retInput.MaxZero = mt.Unix(), int64(mt.Nanosecond()), mt.IsZero()
+			} else {
+				retInput.MaxZero = true
+			}
+		} else {
+			retInput.MaxZero = true
 		}
 	}
 
@@ -581,82 +555,71 @@ func VerifyFaris(farisBytes, expectedPayload []byte, pinnedKeys []NexPublic, now
 			break
 		}
 	}
-	if !found {
-		return FarisSignedHeader{}, fmt.Errorf("%w: .faris signer does not match any pinned key", ErrInvalidSignature)
+
+	sigVerified := false
+	if found && hdr.ContentSize >= 0 {
+		if contentHashRaw, err := hex.DecodeString(hdr.ContentSHA256); err == nil && len(contentHashRaw) == sha256.Size && hdr.ContentSHA256 == hex.EncodeToString(contentHashRaw) {
+			sigInput := make([]byte, 0, len(farisSigningDom)+2+4+len(headerBytes)+8+32)
+			sigInput = append(sigInput, farisSigningDom...)
+			sigInput = binary.BigEndian.AppendUint16(sigInput, flags)
+			sigInput = binary.BigEndian.AppendUint32(sigInput, headerLen)
+			sigInput = append(sigInput, headerBytes...)
+			sigInput = binary.BigEndian.AppendUint64(sigInput, uint64(hdr.ContentSize))
+			sigInput = append(sigInput, contentHashRaw...)
+			sigVerified = ed25519.Verify(matched.Signing, sigInput, sig)
+		}
 	}
 
-	contentHashRaw, err := hex.DecodeString(hdr.ContentSHA256)
-	if err != nil || len(contentHashRaw) != sha256.Size || hdr.ContentSHA256 != hex.EncodeToString(contentHashRaw) {
-		return FarisSignedHeader{}, fmt.Errorf("%w: invalid .faris content_sha256", ErrTamperedCapsule)
-	}
-	if hdr.ContentSize < 0 {
-		return FarisSignedHeader{}, fmt.Errorf("%w: negative .faris content_size", ErrTamperedCapsule)
-	}
-
-	sigInput := make([]byte, 0, len(farisSigningDom)+2+4+len(headerBytes)+8+32)
-	sigInput = append(sigInput, farisSigningDom...)
-	sigInput = binary.BigEndian.AppendUint16(sigInput, flags)
-	sigInput = binary.BigEndian.AppendUint32(sigInput, headerLen)
-	sigInput = append(sigInput, headerBytes...)
-	sigInput = binary.BigEndian.AppendUint64(sigInput, uint64(hdr.ContentSize))
-	sigInput = append(sigInput, contentHashRaw...)
-	if !ed25519.Verify(matched.Signing, sigInput, sig) {
-		return FarisSignedHeader{}, fmt.Errorf("%w: .faris Ed25519 signature invalid", ErrInvalidSignature)
-	}
-
+	mismatchEmbedded := false
+	targetPayload := expectedPayload
 	if flags == farisFlagEmbedded {
 		if expectedPayload != nil && !bytes.Equal(embeddedPayload, expectedPayload) {
-			return FarisSignedHeader{}, fmt.Errorf("%w: embedded .faris payload does not match target bytes", ErrTamperedCapsule)
+			mismatchEmbedded = true
 		}
-		expectedPayload = embeddedPayload
-	}
-	if int64(len(expectedPayload)) != hdr.ContentSize || DigestBytes(expectedPayload) != hdr.ContentSHA256 {
-		return FarisSignedHeader{}, fmt.Errorf("%w: .faris payload digest or size mismatch", ErrTamperedCapsule)
+		targetPayload = embeddedPayload
 	}
 
+	var expiresAt time.Time
+	var expErr error
 	if hdr.ExpiresAtUTC != "" {
-		expiresAt, err := parseCanonicalUTC(hdr.ExpiresAtUTC)
-		if err != nil {
-			return FarisSignedHeader{}, fmt.Errorf("%w: .faris expires_at_utc: %v", ErrTamperedCapsule, err)
-		}
-		if !expiresAt.After(createdAt) {
-			return FarisSignedHeader{}, fmt.Errorf("%w: .faris expires_at_utc must be after created_at_utc", ErrTamperedCapsule)
-		}
-		if !nowUTC.Before(expiresAt) {
-			return FarisSignedHeader{}, fmt.Errorf("%w: .faris seal expired at %s", ErrExpired, expiresAt.Format(time.RFC3339Nano))
-		}
+		expiresAt, expErr = parseCanonicalUTC(hdr.ExpiresAtUTC)
+	}
+
+	hres, herr := fariseal.TryValidateFarisHeader(fariseal.FarisHeaderInput{
+		Schema:              hdr.Schema,
+		SignerId:            hdr.SignerID,
+		SignerEd25519Sha256: hdr.SignerEd25519SHA256,
+		ContentKind:         hdr.ContentKind,
+		ContentSha256:       hdr.ContentSHA256,
+		ContentSize:         hdr.ContentSize,
+		CreatedAtUtc:        hdr.CreatedAtUTC,
+		ExpiresAtUtc:        hdr.ExpiresAtUTC,
+		LabelsCount:         int64(len(hdr.Labels)),
+		Retention:           retInput,
+		CreatedSec:          createdAt.Unix(),
+		CreatedNsec:         int64(createdAt.Nanosecond()),
+		CreatedZero:         createdErr != nil || createdAt.IsZero(),
+		ExpiresSec:          expiresAt.Unix(),
+		ExpiresNsec:         int64(expiresAt.Nanosecond()),
+		ExpiresZero:         expErr != nil || expiresAt.IsZero(),
+		NowSec:              nowUTC.Unix(),
+		NowNsec:             int64(nowUTC.Nanosecond()),
+		NowZero:             nowUTC.IsZero(),
+		PinnedMatch:         found,
+		PayloadSha256Actual: DigestBytes(targetPayload),
+		PayloadLenActual:    int64(len(targetPayload)),
+		SigVerified:         sigVerified,
+	})
+	if herr != nil {
+		return FarisSignedHeader{}, fmt.Errorf("%w: %v", ErrTamperedCapsule, herr)
+	}
+	if mismatchEmbedded && (hres.Ok || hres.Reason == "expired") {
+		return FarisSignedHeader{}, fmt.Errorf("%w: embedded .faris payload does not match target bytes", ErrTamperedCapsule)
+	}
+	if err := evalSealStatus(hres, nil); err != nil {
+		return FarisSignedHeader{}, err
 	}
 	return hdr, nil
-}
-
-func validateRetentionPolicy(r *FarisRetentionPolicy, createdAt time.Time) error {
-	switch r.Mode {
-	case "ephemeral", "standard", "archival", "pinned":
-	default:
-		return fmt.Errorf("%w: invalid retention mode %q", ErrTamperedCapsule, r.Mode)
-	}
-	var minT, maxT time.Time
-	if r.MinRetainUntilUTC != "" {
-		var err error
-		minT, err = parseCanonicalUTC(r.MinRetainUntilUTC)
-		if err != nil {
-			return fmt.Errorf("%w: invalid min_retain_until_utc: %v", ErrTamperedCapsule, err)
-		}
-	}
-	if r.MaxRetainUntilUTC != "" {
-		var err error
-		maxT, err = parseCanonicalUTC(r.MaxRetainUntilUTC)
-		if err != nil {
-			return fmt.Errorf("%w: invalid max_retain_until_utc: %v", ErrTamperedCapsule, err)
-		}
-		if maxT.Before(createdAt) {
-			return fmt.Errorf("%w: max_retain_until_utc precedes created_at_utc", ErrTamperedCapsule)
-		}
-	}
-	if !minT.IsZero() && !maxT.IsZero() && maxT.Before(minT) {
-		return fmt.Errorf("%w: max_retain_until_utc precedes min_retain_until_utc", ErrTamperedCapsule)
-	}
-	return nil
 }
 
 // CapsuleEntry mirrors speculum/capsule CapsuleEntry.
@@ -849,114 +812,72 @@ func verifyAndParseCapsule(capsuleBytes []byte, pinnedSealKeys, revokerKeys []Ne
 }
 
 func verifyCapsuleTreeAndFiles(manifest CapsuleManifest, files map[string][]byte, redactions *RedactionsFile) error {
-	seenManifest := make(map[string]struct{}, len(manifest.Entries))
-	declaredZIP := map[string]struct{}{
-		"manifest.json": {},
-		"seal.faris":    {},
+	entries := make([]fariseal.CapsuleEntryInput, 0, len(manifest.Entries))
+	for _, e := range manifest.Entries {
+		ce := fariseal.CapsuleEntryInput{
+			Path:           e.Path,
+			Sha256:         e.SHA256,
+			Size:           e.Size,
+			MediaType:      e.MediaType,
+			Classification: e.Classification,
+			Encrypted:      e.Encrypted,
+			EncryptedPath:  e.EncryptedPath,
+			EncryptedSha256: e.EncryptedSHA256,
+			Redacted:       e.Redacted,
+		}
+		if raw, ok := files[e.Path]; ok {
+			ce.RawExists = true
+			ce.RawSize = int64(len(raw))
+			ce.RawSha256 = DigestBytes(raw)
+		}
+		if e.EncryptedPath != "" {
+			if enc, ok := files[e.EncryptedPath]; ok {
+				ce.EncExists = true
+				ce.EncHasFarixMagic = len(enc) >= len(magicFarix) && string(enc[:len(magicFarix)]) == magicFarix
+				ce.EncSha256Actual = DigestBytes(enc)
+			}
+		}
+		entries = append(entries, ce)
 	}
-	redMap := make(map[string]RedactionEntry)
+	var reds []fariseal.RedactionRecordInput
+	var redSchema string
 	if redactions != nil {
+		redSchema = redactions.Schema
 		for _, re := range redactions.Entries {
-			if _, dup := redMap[re.Path]; dup {
-				return fmt.Errorf("%w: duplicate redaction entry for %q", ErrTamperedCapsule, re.Path)
-			}
-			redMap[re.Path] = re
+			reds = append(reds, fariseal.RedactionRecordInput{
+				Path:             re.Path,
+				OriginalSize:     re.OriginalSize,
+				CommitmentSha256: re.CommitmentSHA256,
+				Salted:           re.Salted,
+				SaltHex:          re.SaltHex,
+				Mode:             re.Mode,
+				EncryptedPath:    re.EncryptedPath,
+				EncryptedSha256:  re.EncryptedSHA256,
+				Reason:           re.Reason,
+			})
 		}
 	}
-
-	sortedEntries := slices.Clone(manifest.Entries)
-	slices.SortFunc(sortedEntries, func(a, b CapsuleEntry) int {
-		return strings.Compare(a.Path, b.Path)
+	zipPaths := make([]string, 0, len(files))
+	for zp := range files {
+		zipPaths = append(zipPaths, zp)
+	}
+	slices.Sort(zipPaths)
+	res, err := fariseal.TryVerifyCapsuleManifestAndTree(fariseal.CapsuleVerifyInput{
+		ManifestSchema:    manifest.Schema,
+		Verdict:           manifest.Verdict,
+		RedactionsPresent: redactions != nil,
+		RedactionsSchema:  redSchema,
+		Entries:           entries,
+		Redactions:        reds,
+		ZipPaths:          zipPaths,
 	})
-
-	treeLines := make([]string, 0, len(sortedEntries))
-	matchedRedactions := 0
-
-	for _, e := range sortedEntries {
-		if err := validateCapsuleRelPath(e.Path); err != nil {
-			return err
-		}
-		if e.Path == "manifest.json" || e.Path == "seal.faris" {
-			return fmt.Errorf("%w: manifest.entries must not contain %q", ErrTamperedCapsule, e.Path)
-		}
-		if _, dup := seenManifest[e.Path]; dup {
-			return fmt.Errorf("%w: duplicate manifest entry %q", ErrTamperedCapsule, e.Path)
-		}
-		seenManifest[e.Path] = struct{}{}
-
-		shaNorm, err := NormalizeSHA256(e.SHA256)
-		if err != nil || shaNorm != e.SHA256 || e.Size < 0 {
-			return fmt.Errorf("%w: invalid digest/size on manifest entry %q", ErrTamperedCapsule, e.Path)
-		}
-		if e.Redacted && e.Encrypted {
-			return fmt.Errorf("%w: entry %q cannot be both redacted and encrypted", ErrTamperedCapsule, e.Path)
-		}
-
-		var stateToken string
-		switch {
-		case e.Redacted:
-			stateToken = "redacted"
-			if _, exists := files[e.Path]; exists {
-				return fmt.Errorf("%w: redacted entry %q must not have raw bytes in capsule", ErrTamperedCapsule, e.Path)
-			}
-			re, ok := redMap[e.Path]
-			if !ok || re.Mode != "redacted" || re.CommitmentSHA256 != e.SHA256 || re.OriginalSize != e.Size {
-				return fmt.Errorf("%w: redacted entry %q missing matching disclosure/redactions.json record", ErrTamperedCapsule, e.Path)
-			}
-			matchedRedactions++
-		case e.Encrypted:
-			encSHA, err := NormalizeSHA256(e.EncryptedSHA256)
-			if err != nil || encSHA != e.EncryptedSHA256 {
-				return fmt.Errorf("%w: encrypted entry %q has invalid encrypted_sha256", ErrTamperedCapsule, e.Path)
-			}
-			if e.EncryptedPath != e.Path+".farix" {
-				return fmt.Errorf("%w: encrypted entry %q must use encrypted_path %q", ErrTamperedCapsule, e.Path, e.Path+".farix")
-			}
-			stateToken = "encrypted:" + e.EncryptedSHA256
-			if _, exists := files[e.Path]; exists {
-				return fmt.Errorf("%w: encrypted entry %q must not expose plaintext in capsule", ErrTamperedCapsule, e.Path)
-			}
-			encBytes, exists := files[e.EncryptedPath]
-			if !exists {
-				return fmt.Errorf("%w: missing encrypted entry %q", ErrTamperedCapsule, e.EncryptedPath)
-			}
-			if len(encBytes) < len(magicFarix) || string(encBytes[:len(magicFarix)]) != magicFarix {
-				return fmt.Errorf("%w: encrypted entry %q lacks .farix magic", ErrTamperedCapsule, e.EncryptedPath)
-			}
-			if DigestBytes(encBytes) != e.EncryptedSHA256 {
-				return fmt.Errorf("%w: encrypted entry %q SHA-256 mismatch", ErrTamperedCapsule, e.EncryptedPath)
-			}
-			re, ok := redMap[e.Path]
-			if !ok || re.Mode != "encrypted" || re.CommitmentSHA256 != e.SHA256 ||
-				re.EncryptedPath != e.EncryptedPath || re.EncryptedSHA256 != e.EncryptedSHA256 || re.OriginalSize != e.Size {
-				return fmt.Errorf("%w: encrypted entry %q missing matching disclosure/redactions.json record", ErrTamperedCapsule, e.Path)
-			}
-			declaredZIP[e.EncryptedPath] = struct{}{}
-			matchedRedactions++
-		default:
-			stateToken = "present"
-			raw, exists := files[e.Path]
-			if !exists {
-				return fmt.Errorf("%w: missing capsule file %q", ErrTamperedCapsule, e.Path)
-			}
-			if int64(len(raw)) != e.Size || DigestBytes(raw) != e.SHA256 {
-				return fmt.Errorf("%w: capsule file %q SHA-256 or size mismatch", ErrTamperedCapsule, e.Path)
-			}
-			declaredZIP[e.Path] = struct{}{}
-		}
-		treeLines = append(treeLines, fmt.Sprintf("%s:%s:%d:%s", e.Path, e.SHA256, e.Size, stateToken))
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrTamperedCapsule, err)
 	}
-
-	if redactions != nil && matchedRedactions != len(redactions.Entries) {
-		return fmt.Errorf("%w: disclosure/redactions.json contains unmatched entries", ErrTamperedCapsule)
+	if !res.Ok {
+		return mapFariReasonErr(res.Reason, res.Message)
 	}
-	for zipPath := range files {
-		if _, ok := declaredZIP[zipPath]; !ok {
-			return fmt.Errorf("%w: undeclared file %q in capsule archive", ErrTamperedCapsule, zipPath)
-		}
-	}
-
-	wantTree := DigestString(speculumCapsuleTreeDomain + strings.Join(treeLines, "\n"))
+	wantTree := DigestString(speculumCapsuleTreeDomain + res.TreePreimage)
 	if subtle.ConstantTimeCompare([]byte(wantTree), []byte(manifest.TreeSHA256)) != 1 {
 		return fmt.Errorf("%w: capsule tree_sha256 mismatch", ErrTamperedCapsule)
 	}
@@ -1000,15 +921,8 @@ func verifyCapsuleRevocations(files map[string][]byte, revokerKeys []NexPublic) 
 }
 
 func validateCapsuleRelPath(p string) error {
-	if p == "" || strings.ContainsRune(p, 0) || strings.Contains(p, "\\") || strings.HasPrefix(p, "/") {
-		return fmt.Errorf("%w: unsafe capsule path %q", ErrTamperedCapsule, p)
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return fmt.Errorf("%w: invalid capsule path segment in %q", ErrTamperedCapsule, p)
-		}
-	}
-	return nil
+	res, err := fariseal.TryValidateCapsuleRelPath(p)
+	return evalSealStatus(res, err)
 }
 
 func validateCaseInsensitiveUniqueJSON(data []byte) error {
@@ -1095,15 +1009,16 @@ func checkUniqueValue(dec *json.Decoder) error {
 }
 
 func parseCanonicalUTC(ts string) (time.Time, error) {
-	if !strings.HasSuffix(ts, "Z") {
-		return time.Time{}, errors.New("timestamp must end with 'Z'")
+	ok, err := fariseal.TryIsCanonicalUtc(ts)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !ok {
+		return time.Time{}, errors.New("timestamp must use canonical UTC RFC3339Nano")
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, ts)
 	if err != nil {
 		return time.Time{}, err
-	}
-	if parsed.UTC().Format(time.RFC3339Nano) != ts {
-		return time.Time{}, errors.New("timestamp must use canonical UTC RFC3339Nano")
 	}
 	return parsed.UTC(), nil
 }
@@ -1114,25 +1029,4 @@ func allZeroBytes(b []byte) bool {
 		acc |= v
 	}
 	return acc == 0
-}
-
-func isValidNexID(s string) bool {
-	if len(s) == 0 || len(s) > 128 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] <= 0x20 || s[i] == 0x7f {
-			return false
-		}
-	}
-	return true
-}
-
-func isValidNexPacketKind(k string) bool {
-	switch k {
-	case "work", "review", "audit", "artifact", "bundle", "repl_log", "transcript", "release", "audio":
-		return true
-	default:
-		return false
-	}
 }
