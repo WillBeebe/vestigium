@@ -1,0 +1,78 @@
+fari 5
+export application vestigium_site_policy
+
+profile
+    name "vestigium_site_policy"
+    max_loop_steps 65536
+    max_alloc_bytes 2097152
+    allow_float64 false
+end
+
+export record DigestVerdict
+    result_attr: Utf8<0, 16>
+    status_text: Utf8<0, 64>
+end
+
+pure fn digit_char(d: Int64) -> Utf8<1, 1>
+    match d
+        0i64 -> "0" 1i64 -> "1" 2i64 -> "2" 3i64 -> "3" 4i64 -> "4"
+        5i64 -> "5" 6i64 -> "6" 7i64 -> "7" 8i64 -> "8" _ -> "9"
+    end
+end
+
+pure fn int64_to_str(v: Int64) -> Utf8<0, 32>
+    if v <= 0i64 then
+        return "0"
+    end
+    repeat max_iters 24 with cur: Int64 = v, acc: Utf8<0, 32> = ""
+        if cur <= 0i64 then
+            break acc
+        end
+        continue(cur / 10i64, str_byte_slice(str_concat(digit_char(cur % 10i64), acc), 0u64, 32u64))
+    end
+end
+
+export pure fn check_digest_result(got_size: Int64, want_size: Int64, got_hex: Utf8<0, 128>, want_hex: Utf8<0, 128>) -> DigestVerdict
+    let size_ok: Bool = got_size == want_size
+    if size_ok && got_hex == want_hex then
+        return DigestVerdict { result_attr: "match", status_text: "Size and digest match" }
+    end
+    if size_ok then
+        return DigestVerdict { result_attr: "changed", status_text: "Digest mismatch" }
+    end
+    let msg: Utf8<0, 64> = str_byte_slice(str_concat("Size mismatch · ", str_concat(int64_to_str(got_size), " bytes")), 0u64, 64u64)
+    DigestVerdict { result_attr: "changed", status_text: msg }
+end
+
+export pure fn folio_step_label(chapter_idx: Int64, total_pages: Int64) -> Utf8<0, 64>
+    let cur: Int64 = chapter_idx + 1i64
+    let pad_cur: Utf8<0, 32> = if cur < 10i64 then str_byte_slice(str_concat("0", int64_to_str(cur)), 0u64, 32u64) else int64_to_str(cur) end
+    let pad_tot: Utf8<0, 32> = if total_pages < 10i64 then str_byte_slice(str_concat("0", int64_to_str(total_pages)), 0u64, 32u64) else int64_to_str(total_pages) end
+    str_byte_slice(str_concat("Step ", str_concat(pad_cur, str_concat(" of ", pad_tot))), 0u64, 64u64)
+end
+
+export pure fn next_theme(cur: Utf8<0, 16>) -> Utf8<0, 16>
+    if cur == "light" then "dark" else "light" end
+end
+
+export pure fn theme_toggle_label(theme: Utf8<0, 16>) -> Utf8<0, 32>
+    if theme == "light" then "Dark mode" else "Light mode" end
+end
+
+export pure fn vestigium_site_boundaries_ok() -> Bool
+    let hex128: Utf8<0, 128> = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let d0: DigestVerdict = check_digest_result(10i64, 10i64, hex128, hex128)
+    let d1: DigestVerdict = check_digest_result(10i64, 10i64, "café", "abc")
+    let d2: DigestVerdict = check_digest_result(9i64, 10i64, "abc", "abc")
+    let d3: DigestVerdict = check_digest_result(0i64, 10i64, "abc", "abc")
+    let f0: Bool = folio_step_label(0i64, 3i64) == "Step 01 of 03" && folio_step_label(9i64, 12i64) == "Step 10 of 12"
+    let t0: Bool = next_theme("dark") == "light" && next_theme("light") == "dark" && next_theme("café") == "light"
+    let t1: Bool = theme_toggle_label("light") == "Dark mode" && theme_toggle_label("dark") == "Light mode"
+    d0.result_attr == "match" && d1.status_text == "Digest mismatch" && d2.status_text == "Size mismatch · 9 bytes" && d3.status_text == "Size mismatch · 0 bytes" && f0 && t0 && t1
+end
+
+export pure fn theme_involution(step: Int64) -> Bool
+    let t: Utf8<0, 16> = if (step % 2i64) == 0i64 then "light" else "dark" end
+    let fl: Utf8<0, 64> = folio_step_label(step, 12i64)
+    next_theme(next_theme(t)) == t && theme_toggle_label(t) != theme_toggle_label(next_theme(t)) && str_starts_with(fl, "Step ")
+end

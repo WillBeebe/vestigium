@@ -12,13 +12,15 @@ import (
 
 // Graph stores an acyclic, evidence-backed claim memory graph.
 type Graph struct {
-	claims map[string]Claim
+	claims    map[string]Claim
+	cleanSize int
 }
 
 // New creates an empty Graph.
 func New() *Graph {
 	return &Graph{
-		claims: make(map[string]Claim),
+		claims:    make(map[string]Claim),
+		cleanSize: 0,
 	}
 }
 
@@ -33,6 +35,7 @@ func (g *Graph) Clone() *Graph {
 	for id, c := range g.claims {
 		out.claims[id] = cloneClaim(c)
 	}
+	out.cleanSize = g.cleanSize
 	return out
 }
 
@@ -83,6 +86,26 @@ func (g *Graph) Add(in ClaimInput, now time.Time) (Claim, error) {
 		SignerEd25519Sha256: in.SignerEd25519SHA256,
 		SourceRevision:      in.SourceRevision,
 		RecipeDigest:        in.RecipeDigest,
+	}
+	if g.cleanSize == len(g.claims) {
+		_, idExists := g.claims[in.ID]
+		res, err := farigraph.TryAddClaimDelta(
+			uint64(len(g.claims)),
+			idExists,
+			directDepRecords(g, in.Dependencies),
+			fariIn,
+			sec, nsec, zero, rfc,
+		)
+		if err != nil {
+			return Claim{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		}
+		if !res.Ok {
+			return Claim{}, mapFariReasonErr(res.Reason, res.Message)
+		}
+		added := claimFromFariRecord(res.Claim)
+		g.claims[added.ID] = added
+		g.cleanSize = len(g.claims)
+		return cloneClaim(added), nil
 	}
 	res, err := farigraph.TryAddClaim(claimsToFariRecords(g), fariIn, sec, nsec, zero, rfc)
 	if err != nil {
@@ -418,65 +441,89 @@ func nonNilStrs(xs []string) []string {
 	return slices.Clone(xs)
 }
 
+func claimToFariRecord(c Claim) farigraph.ClaimRecord {
+	snaps := make([]farigraph.DepSnapRecord, 0, len(c.DependencySnapshots))
+	for k, sn := range c.DependencySnapshots {
+		snaps = append(snaps, farigraph.DepSnapRecord{
+			DepId:          k,
+			Revision:       sn.Revision,
+			EvidenceSha256: sn.EvidenceSHA256,
+		})
+	}
+	reasons := make([]farigraph.StaleReasonRecord, 0, len(c.StaleReasons))
+	for _, r := range c.StaleReasons {
+		reasons = append(reasons, farigraph.StaleReasonRecord{
+			Kind:     string(r.Kind),
+			SourceId: r.SourceID,
+			ViaId:    r.ViaID,
+			Detail:   r.Detail,
+		})
+	}
+	return farigraph.ClaimRecord{
+		Id:                  c.ID,
+		Statement:           c.Statement,
+		EvidenceSha256:      c.EvidenceSHA256,
+		Author:              c.Author,
+		Dependencies:        nonNilStrs(c.Dependencies),
+		DependencySnapshots: snaps,
+		Confidence:          c.Confidence,
+		ExpirySec:           c.Expiry.UTC().Unix(),
+		ExpiryNsec:          int64(c.Expiry.UTC().Nanosecond()),
+		ExpiryZero:          c.Expiry.IsZero(),
+		ExpiryRfc3339:       formatRFCOrEmpty(c.Expiry),
+		Revision:            c.Revision,
+		CreatedSec:          c.CreatedAt.UTC().Unix(),
+		CreatedNsec:         int64(c.CreatedAt.UTC().Nanosecond()),
+		CreatedZero:         c.CreatedAt.IsZero(),
+		CreatedRfc3339:      formatRFCOrEmpty(c.CreatedAt),
+		UpdatedSec:          c.UpdatedAt.UTC().Unix(),
+		UpdatedNsec:         int64(c.UpdatedAt.UTC().Nanosecond()),
+		UpdatedZero:         c.UpdatedAt.IsZero(),
+		Stale:               c.Stale,
+		StaleReasons:        reasons,
+		CapsuleSha256:       c.CapsuleSHA256,
+		Verdict:             c.Verdict,
+		VerificationMethod:  c.VerificationMethod,
+		Revoked:             c.Revoked,
+		RevocationRef:       c.RevocationRef,
+		RevocationReason:    c.RevocationReason,
+		RevokedSec:          c.RevokedAt.UTC().Unix(),
+		RevokedNsec:         int64(c.RevokedAt.UTC().Nanosecond()),
+		RevokedZero:         c.RevokedAt.IsZero(),
+		ComponentKind:       c.ComponentKind,
+		SignerId:            c.SignerID,
+		SignerEd25519Sha256: c.SignerEd25519SHA256,
+		SourceRevision:      c.SourceRevision,
+		RecipeDigest:        c.RecipeDigest,
+	}
+}
+
+func directDepRecords(g *Graph, deps []string) []farigraph.ClaimRecord {
+	if len(deps) == 0 {
+		return []farigraph.ClaimRecord{}
+	}
+	seen := make(map[string]struct{}, len(deps))
+	out := make([]farigraph.ClaimRecord, 0, min(len(deps), 128))
+	for _, depID := range deps {
+		if len(out) >= 128 {
+			break
+		}
+		if _, dup := seen[depID]; dup {
+			continue
+		}
+		seen[depID] = struct{}{}
+		if c, ok := g.claims[depID]; ok {
+			out = append(out, claimToFariRecord(c))
+		}
+	}
+	return out
+}
+
 func claimsToFariRecords(g *Graph) []farigraph.ClaimRecord {
 	ids := g.sortedIDs()
 	out := make([]farigraph.ClaimRecord, 0, len(ids))
 	for _, id := range ids {
-		c := g.claims[id]
-		snaps := make([]farigraph.DepSnapRecord, 0, len(c.DependencySnapshots))
-		for k, sn := range c.DependencySnapshots {
-			snaps = append(snaps, farigraph.DepSnapRecord{
-				DepId:          k,
-				Revision:       sn.Revision,
-				EvidenceSha256: sn.EvidenceSHA256,
-			})
-		}
-		reasons := make([]farigraph.StaleReasonRecord, 0, len(c.StaleReasons))
-		for _, r := range c.StaleReasons {
-			reasons = append(reasons, farigraph.StaleReasonRecord{
-				Kind:     string(r.Kind),
-				SourceId: r.SourceID,
-				ViaId:    r.ViaID,
-				Detail:   r.Detail,
-			})
-		}
-		out = append(out, farigraph.ClaimRecord{
-			Id:                  c.ID,
-			Statement:           c.Statement,
-			EvidenceSha256:      c.EvidenceSHA256,
-			Author:              c.Author,
-			Dependencies:        nonNilStrs(c.Dependencies),
-			DependencySnapshots: snaps,
-			Confidence:          c.Confidence,
-			ExpirySec:           c.Expiry.UTC().Unix(),
-			ExpiryNsec:          int64(c.Expiry.UTC().Nanosecond()),
-			ExpiryZero:          c.Expiry.IsZero(),
-			ExpiryRfc3339:       formatRFCOrEmpty(c.Expiry),
-			Revision:            c.Revision,
-			CreatedSec:          c.CreatedAt.UTC().Unix(),
-			CreatedNsec:         int64(c.CreatedAt.UTC().Nanosecond()),
-			CreatedZero:         c.CreatedAt.IsZero(),
-			CreatedRfc3339:      formatRFCOrEmpty(c.CreatedAt),
-			UpdatedSec:          c.UpdatedAt.UTC().Unix(),
-			UpdatedNsec:         int64(c.UpdatedAt.UTC().Nanosecond()),
-			UpdatedZero:         c.UpdatedAt.IsZero(),
-			Stale:               c.Stale,
-			StaleReasons:        reasons,
-			CapsuleSha256:       c.CapsuleSHA256,
-			Verdict:             c.Verdict,
-			VerificationMethod:  c.VerificationMethod,
-			Revoked:             c.Revoked,
-			RevocationRef:       c.RevocationRef,
-			RevocationReason:    c.RevocationReason,
-			RevokedSec:          c.RevokedAt.UTC().Unix(),
-			RevokedNsec:         int64(c.RevokedAt.UTC().Nanosecond()),
-			RevokedZero:         c.RevokedAt.IsZero(),
-			ComponentKind:       c.ComponentKind,
-			SignerId:            c.SignerID,
-			SignerEd25519Sha256: c.SignerEd25519SHA256,
-			SourceRevision:      c.SourceRevision,
-			RecipeDigest:        c.RecipeDigest,
-		})
+		out = append(out, claimToFariRecord(g.claims[id]))
 	}
 	return out
 }
@@ -540,6 +587,7 @@ func installFariClaims(g *Graph, recs []farigraph.ClaimRecord) {
 		m[r.Id] = claimFromFariRecord(r)
 	}
 	g.claims = m
+	g.cleanSize = len(m)
 }
 
 func reasonsFromFari(rs []farigraph.StaleReasonRecord) []StaleReason {
