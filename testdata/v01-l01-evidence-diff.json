@@ -1,0 +1,360 @@
+{
+  "schema": "vestigium/evidence-diff/v1",
+  "before_head": "0b4ef7f4d8f14b22170ff016517f11499b83867fd89f413856396c5da2e04757",
+  "after_head": "431d3c6ea240c046159430cedaa1ae652e3e1e04e2356e72902607ef88f3d9c7",
+  "before_evaluated_at": "2026-12-20T10:00:00Z",
+  "evaluated_at": "2026-12-20T12:00:00Z",
+  "total_changes": 5,
+  "updated_current_count": 1,
+  "stale_root_count": 1,
+  "stale_descendant_count": 3,
+  "bounds": {
+    "page_size": 4096,
+    "max_walk_depth": 4096,
+    "max_walk_steps": 1048576,
+    "max_payload_bytes": 4194304,
+    "walk_steps_used": 17,
+    "payload_bytes": 9125
+  },
+  "page": {
+    "offset": 0,
+    "limit": 4096,
+    "returned": 5,
+    "has_more": false
+  },
+  "changes": [
+    {
+      "claim_id": "alpha-expiry-gate",
+      "root_claim_id": "alpha-expiry-gate",
+      "root_claim_ids": [
+        "alpha-expiry-gate"
+      ],
+      "kind": "expired_root",
+      "depth": 0,
+      "current": false,
+      "stale": true,
+      "expired": true,
+      "requires_revalidation": true,
+      "expiry": "2026-12-20T12:00:00Z",
+      "prior_revision": 1,
+      "current_revision": 1,
+      "prior_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+      "current_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+      "pinned_prior_revision": 1,
+      "pinned_current_revision": 1,
+      "pinned_prior_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+      "pinned_current_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+      "stale_reasons": [
+        {
+          "kind": "expired",
+          "source_id": "alpha-expiry-gate",
+          "detail": "claim alpha-expiry-gate expired at 2026-12-20T12:00:00Z"
+        }
+      ],
+      "dependency_path": [
+        "alpha-expiry-gate"
+      ],
+      "dependency_paths": [
+        [
+          "alpha-expiry-gate"
+        ]
+      ],
+      "causes": [
+        {
+          "root_claim_id": "alpha-expiry-gate",
+          "reason_kind": "expired",
+          "reason_detail": "claim alpha-expiry-gate expired at 2026-12-20T12:00:00Z",
+          "pinned_prior_revision": 1,
+          "pinned_current_revision": 1,
+          "prior_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+          "current_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+          "dependency_path": [
+            "alpha-expiry-gate"
+          ]
+        }
+      ]
+    },
+    {
+      "claim_id": "alpha-source",
+      "root_claim_id": "alpha-source",
+      "root_claim_ids": [
+        "alpha-source"
+      ],
+      "kind": "updated_current",
+      "depth": 0,
+      "current": true,
+      "stale": false,
+      "expired": false,
+      "requires_revalidation": false,
+      "expiry": "2026-12-21T10:00:00Z",
+      "prior_revision": 1,
+      "current_revision": 2,
+      "prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+      "current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+      "pinned_prior_revision": 1,
+      "pinned_current_revision": 2,
+      "pinned_prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+      "pinned_current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+      "dependency_path": [
+        "alpha-source"
+      ],
+      "dependency_paths": [
+        [
+          "alpha-source"
+        ]
+      ],
+      "causes": [
+        {
+          "root_claim_id": "alpha-source",
+          "pinned_prior_revision": 1,
+          "pinned_current_revision": 2,
+          "prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+          "current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+          "dependency_path": [
+            "alpha-source"
+          ]
+        }
+      ]
+    },
+    {
+      "claim_id": "alpha-policy",
+      "root_claim_id": "alpha-source",
+      "root_claim_ids": [
+        "alpha-source"
+      ],
+      "kind": "stale_descendant",
+      "depth": 1,
+      "current": false,
+      "stale": true,
+      "expired": false,
+      "requires_revalidation": true,
+      "expiry": "2026-12-21T10:00:00Z",
+      "prior_revision": 1,
+      "current_revision": 1,
+      "prior_evidence_sha256": "f4be9f23f74e7dad553e8dd66a5951b9b91845bfabdaea175ddcf67afeba1d2b",
+      "current_evidence_sha256": "f4be9f23f74e7dad553e8dd66a5951b9b91845bfabdaea175ddcf67afeba1d2b",
+      "pinned_prior_revision": 1,
+      "pinned_current_revision": 2,
+      "pinned_prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+      "pinned_current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+      "stale_reasons": [
+        {
+          "kind": "upstream_revised",
+          "source_id": "alpha-source",
+          "via_id": "alpha-source",
+          "detail": "upstream claim alpha-source revised from rev 1 to rev 2"
+        }
+      ],
+      "immediate_cause": "alpha-source",
+      "immediate_causes": [
+        "alpha-source"
+      ],
+      "dependency_path": [
+        "alpha-source",
+        "alpha-policy"
+      ],
+      "dependency_paths": [
+        [
+          "alpha-source",
+          "alpha-policy"
+        ]
+      ],
+      "causes": [
+        {
+          "root_claim_id": "alpha-source",
+          "immediate_cause_id": "alpha-source",
+          "reason_kind": "upstream_revised",
+          "reason_detail": "upstream claim alpha-source revised from rev 1 to rev 2",
+          "pinned_prior_revision": 1,
+          "pinned_current_revision": 2,
+          "prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+          "current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+          "dependency_path": [
+            "alpha-source",
+            "alpha-policy"
+          ]
+        }
+      ]
+    },
+    {
+      "claim_id": "alpha-stats",
+      "root_claim_id": "alpha-source",
+      "root_claim_ids": [
+        "alpha-source"
+      ],
+      "kind": "stale_descendant",
+      "depth": 1,
+      "current": false,
+      "stale": true,
+      "expired": false,
+      "requires_revalidation": true,
+      "expiry": "2026-12-21T10:00:00Z",
+      "prior_revision": 1,
+      "current_revision": 1,
+      "prior_evidence_sha256": "3d8a2603b60f9b952071b31eb3cef2f234ef369719f3e5bb9f2a8a7c43caab57",
+      "current_evidence_sha256": "3d8a2603b60f9b952071b31eb3cef2f234ef369719f3e5bb9f2a8a7c43caab57",
+      "pinned_prior_revision": 1,
+      "pinned_current_revision": 2,
+      "pinned_prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+      "pinned_current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+      "stale_reasons": [
+        {
+          "kind": "upstream_revised",
+          "source_id": "alpha-source",
+          "via_id": "alpha-source",
+          "detail": "upstream claim alpha-source revised from rev 1 to rev 2"
+        }
+      ],
+      "immediate_cause": "alpha-source",
+      "immediate_causes": [
+        "alpha-source"
+      ],
+      "dependency_path": [
+        "alpha-source",
+        "alpha-stats"
+      ],
+      "dependency_paths": [
+        [
+          "alpha-source",
+          "alpha-stats"
+        ]
+      ],
+      "causes": [
+        {
+          "root_claim_id": "alpha-source",
+          "immediate_cause_id": "alpha-source",
+          "reason_kind": "upstream_revised",
+          "reason_detail": "upstream claim alpha-source revised from rev 1 to rev 2",
+          "pinned_prior_revision": 1,
+          "pinned_current_revision": 2,
+          "prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+          "current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+          "dependency_path": [
+            "alpha-source",
+            "alpha-stats"
+          ]
+        }
+      ]
+    },
+    {
+      "claim_id": "alpha-view",
+      "root_claim_id": "alpha-expiry-gate",
+      "root_claim_ids": [
+        "alpha-expiry-gate",
+        "alpha-source"
+      ],
+      "kind": "stale_descendant",
+      "depth": 2,
+      "current": false,
+      "stale": true,
+      "expired": false,
+      "requires_revalidation": true,
+      "expiry": "2026-12-21T10:00:00Z",
+      "prior_revision": 1,
+      "current_revision": 1,
+      "prior_evidence_sha256": "01e128b5b208d18d39868115882d7ec9fe7e62cb1e9f131729bea9772a97b396",
+      "current_evidence_sha256": "01e128b5b208d18d39868115882d7ec9fe7e62cb1e9f131729bea9772a97b396",
+      "pinned_prior_revision": 1,
+      "pinned_current_revision": 1,
+      "pinned_prior_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+      "pinned_current_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+      "stale_reasons": [
+        {
+          "kind": "upstream_expired",
+          "source_id": "alpha-expiry-gate",
+          "via_id": "alpha-expiry-gate",
+          "detail": "upstream claim alpha-expiry-gate expired (via alpha-expiry-gate)"
+        },
+        {
+          "kind": "upstream_stale",
+          "source_id": "alpha-source",
+          "via_id": "alpha-policy",
+          "detail": "upstream claim alpha-source changed (via alpha-policy)"
+        },
+        {
+          "kind": "upstream_stale",
+          "source_id": "alpha-source",
+          "via_id": "alpha-stats",
+          "detail": "upstream claim alpha-source changed (via alpha-stats)"
+        }
+      ],
+      "immediate_cause": "alpha-expiry-gate",
+      "immediate_causes": [
+        "alpha-expiry-gate",
+        "alpha-policy",
+        "alpha-stats"
+      ],
+      "dependency_path": [
+        "alpha-expiry-gate",
+        "alpha-view"
+      ],
+      "dependency_paths": [
+        [
+          "alpha-expiry-gate",
+          "alpha-view"
+        ],
+        [
+          "alpha-source",
+          "alpha-policy",
+          "alpha-view"
+        ],
+        [
+          "alpha-source",
+          "alpha-stats",
+          "alpha-view"
+        ]
+      ],
+      "blocking_dependencies": [
+        "alpha-expiry-gate",
+        "alpha-policy",
+        "alpha-stats"
+      ],
+      "causes": [
+        {
+          "root_claim_id": "alpha-expiry-gate",
+          "immediate_cause_id": "alpha-expiry-gate",
+          "reason_kind": "upstream_expired",
+          "reason_detail": "upstream claim alpha-expiry-gate expired (via alpha-expiry-gate)",
+          "pinned_prior_revision": 1,
+          "pinned_current_revision": 1,
+          "prior_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+          "current_evidence_sha256": "343bdd51edb5ea18a216e34d2108be8de2e3ff6c0ae811654ee2ee684b6acb69",
+          "dependency_path": [
+            "alpha-expiry-gate",
+            "alpha-view"
+          ]
+        },
+        {
+          "root_claim_id": "alpha-source",
+          "immediate_cause_id": "alpha-policy",
+          "reason_kind": "upstream_stale",
+          "reason_detail": "upstream claim alpha-source changed (via alpha-policy)",
+          "pinned_prior_revision": 1,
+          "pinned_current_revision": 2,
+          "prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+          "current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+          "dependency_path": [
+            "alpha-source",
+            "alpha-policy",
+            "alpha-view"
+          ]
+        },
+        {
+          "root_claim_id": "alpha-source",
+          "immediate_cause_id": "alpha-stats",
+          "reason_kind": "upstream_stale",
+          "reason_detail": "upstream claim alpha-source changed (via alpha-stats)",
+          "pinned_prior_revision": 1,
+          "pinned_current_revision": 2,
+          "prior_evidence_sha256": "778afa7fdc8ad4cf554dc0fc31d35adf569c0eace963d4a742912bb80f0183f3",
+          "current_evidence_sha256": "9b5793546bb757ce01283e588aefb58c1ee0b6334f40596e7e8fba828b02c347",
+          "dependency_path": [
+            "alpha-source",
+            "alpha-stats",
+            "alpha-view"
+          ]
+        }
+      ]
+    }
+  ]
+}

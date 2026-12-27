@@ -17,17 +17,20 @@ const SchemaVersion = "vestigium/v1"
 
 // Sentinel errors returned by vestigium operations.
 var (
-	ErrInvalidInput      = errors.New("vestigium: invalid input")
-	ErrInvalidTime       = errors.New("vestigium: explicit non-zero timestamp required")
-	ErrDuplicateClaim    = errors.New("vestigium: claim already exists")
-	ErrClaimNotFound     = errors.New("vestigium: claim not found")
-	ErrMissingReference  = errors.New("vestigium: missing dependency reference")
-	ErrCycle             = errors.New("vestigium: dependency cycle detected")
-	ErrUnsupportedSchema = errors.New("vestigium: unsupported graph schema")
-	ErrCorruptGraph      = errors.New("vestigium: corrupt graph file")
-	ErrInvalidSignature  = errors.New("vestigium: invalid signature")
-	ErrExpired           = errors.New("vestigium: artifact or credential expired")
-	ErrTamperedCapsule   = errors.New("vestigium: tampered or invalid speculum capsule")
+	ErrInvalidInput       = errors.New("vestigium: invalid input")
+	ErrInvalidTime        = errors.New("vestigium: explicit non-zero timestamp required")
+	ErrDuplicateClaim     = errors.New("vestigium: claim already exists")
+	ErrClaimNotFound      = errors.New("vestigium: claim not found")
+	ErrMissingReference   = errors.New("vestigium: missing dependency reference")
+	ErrCycle              = errors.New("vestigium: dependency cycle detected")
+	ErrUnsupportedSchema  = errors.New("vestigium: unsupported graph schema")
+	ErrCorruptGraph       = errors.New("vestigium: corrupt graph file")
+	ErrInvalidSignature   = errors.New("vestigium: invalid signature")
+	ErrExpired            = errors.New("vestigium: artifact or credential expired")
+	ErrTamperedCapsule    = errors.New("vestigium: tampered or invalid speculum capsule")
+	ErrGraphHeadChanged   = errors.New("vestigium: graph head changed between pages")
+	ErrPaginationMismatch = errors.New("vestigium: pagination binding mismatch")
+	ErrBoundExceeded      = errors.New("vestigium: payload or walk bound exceeded")
 )
 
 // StaleReasonKind categorizes why a claim is stale.
@@ -229,6 +232,130 @@ type ClaimStatus struct {
 	Expired      bool          `json:"expired"`
 	Revoked      bool          `json:"revoked,omitempty"`
 	StaleReasons []StaleReason `json:"stale_reasons,omitempty"`
+}
+
+// EvidenceDiffSchema is the versioned schema identifier for EvidenceDiffResult.
+const EvidenceDiffSchema = "vestigium/evidence-diff/v1"
+
+// Explicit payload, pagination, and walk bounds for evidence diff exports.
+const (
+	DefaultDiffPageSize        = 4096
+	MaxDiffPageSize            = 4096
+	DefaultDiffMaxPayloadBytes = 4 << 20
+	MaxDiffPayloadBytesCeiling = 16 << 20
+	DefaultDiffMaxWalkDepth    = 4096
+	MaxDiffWalkDepthCeiling    = 4096
+	DefaultDiffMaxWalkSteps    = 1 << 20
+	MaxDiffWalkStepsCeiling    = 4 << 20
+)
+
+// EvidenceChangeKind classifies a changed or impacted claim in an EvidenceDiffResult.
+type EvidenceChangeKind string
+
+const (
+	ChangeUpdatedCurrent  EvidenceChangeKind = "updated_current"
+	ChangeExpiredRoot     EvidenceChangeKind = "expired_root"
+	ChangeRevokedRoot     EvidenceChangeKind = "revoked_root"
+	ChangeMismatchRoot    EvidenceChangeKind = "mismatch_root"
+	ChangeStaleRoot       EvidenceChangeKind = "stale_root"
+	ChangeStaleDescendant EvidenceChangeKind = "stale_descendant"
+)
+
+// EvidenceDiffOptions configures a read-only dependency-ordered evidence diff
+// query over verified before and after Graph snapshots.
+type EvidenceDiffOptions struct {
+	BeforeEvaluatedAt  time.Time
+	PageSize           int
+	Cursor             string
+	ExpectedBeforeHead string
+	ExpectedAfterHead  string
+	RootClaimIDs       []string
+	MaxWalkDepth       int
+	MaxWalkSteps       int
+	MaxPayloadBytes    int
+}
+
+// EvidenceDiffBounds reports the explicit walk and payload bounds enforced on
+// an EvidenceDiffResult page.
+type EvidenceDiffBounds struct {
+	PageSize        int `json:"page_size"`
+	MaxWalkDepth    int `json:"max_walk_depth"`
+	MaxWalkSteps    int `json:"max_walk_steps"`
+	MaxPayloadBytes int `json:"max_payload_bytes"`
+	WalkStepsUsed   int `json:"walk_steps_used"`
+	PayloadBytes    int `json:"payload_bytes"`
+}
+
+// EvidenceDiffPage captures pagination state bound to the graph heads and
+// evaluation timestamps.
+type EvidenceDiffPage struct {
+	Offset     int    `json:"offset"`
+	Limit      int    `json:"limit"`
+	Returned   int    `json:"returned"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor,omitempty"`
+}
+
+// CausePin preserves one independent root or upstream cause along with its
+// pinned prior/current revision, evidence digest, and dependency path.
+type CausePin struct {
+	RootClaimID           string          `json:"root_claim_id"`
+	ImmediateCauseID      string          `json:"immediate_cause_id,omitempty"`
+	ReasonKind            StaleReasonKind `json:"reason_kind,omitempty"`
+	ReasonDetail          string          `json:"reason_detail,omitempty"`
+	PinnedPriorRevision   uint64          `json:"pinned_prior_revision,omitempty"`
+	PinnedCurrentRevision uint64          `json:"pinned_current_revision,omitempty"`
+	PriorEvidenceSHA256   string          `json:"prior_evidence_sha256,omitempty"`
+	CurrentEvidenceSHA256 string          `json:"current_evidence_sha256,omitempty"`
+	DependencyPath        []string        `json:"dependency_path"`
+}
+
+// EvidenceChange represents one affected or updated-current claim exported once
+// in canonical dependency order.
+type EvidenceChange struct {
+	ClaimID                     string             `json:"claim_id"`
+	RootClaimID                 string             `json:"root_claim_id"`
+	RootClaimIDs                []string           `json:"root_claim_ids"`
+	Kind                        EvidenceChangeKind `json:"kind"`
+	Depth                       int                `json:"depth"`
+	Current                     bool               `json:"current"`
+	Stale                       bool               `json:"stale"`
+	Expired                     bool               `json:"expired"`
+	Revoked                     bool               `json:"revoked,omitempty"`
+	RequiresRevalidation        bool               `json:"requires_revalidation"`
+	Expiry                      time.Time          `json:"expiry"`
+	PriorRevision               uint64             `json:"prior_revision"`
+	CurrentRevision             uint64             `json:"current_revision"`
+	PriorEvidenceSHA256         string             `json:"prior_evidence_sha256,omitempty"`
+	CurrentEvidenceSHA256       string             `json:"current_evidence_sha256"`
+	PinnedPriorRevision         uint64             `json:"pinned_prior_revision,omitempty"`
+	PinnedCurrentRevision       uint64             `json:"pinned_current_revision,omitempty"`
+	PinnedPriorEvidenceSHA256   string             `json:"pinned_prior_evidence_sha256,omitempty"`
+	PinnedCurrentEvidenceSHA256 string             `json:"pinned_current_evidence_sha256,omitempty"`
+	StaleReasons                []StaleReason      `json:"stale_reasons,omitempty"`
+	ImmediateCause              string             `json:"immediate_cause,omitempty"`
+	ImmediateCauses             []string           `json:"immediate_causes,omitempty"`
+	DependencyPath              []string           `json:"dependency_path,omitempty"`
+	DependencyPaths             [][]string         `json:"dependency_paths,omitempty"`
+	BlockingDependencies        []string           `json:"blocking_dependencies,omitempty"`
+	Causes                      []CausePin         `json:"causes,omitempty"`
+}
+
+// EvidenceDiffResult is the read-only dependency-ordered change export bound to
+// verified before/after graph heads and explicit evaluation timestamps.
+type EvidenceDiffResult struct {
+	Schema               string             `json:"schema"`
+	BeforeHead           string             `json:"before_head"`
+	AfterHead            string             `json:"after_head"`
+	BeforeEvaluatedAt    time.Time          `json:"before_evaluated_at"`
+	EvaluatedAt          time.Time          `json:"evaluated_at"`
+	TotalChanges         int                `json:"total_changes"`
+	UpdatedCurrentCount  int                `json:"updated_current_count"`
+	StaleRootCount       int                `json:"stale_root_count"`
+	StaleDescendantCount int                `json:"stale_descendant_count"`
+	Bounds               EvidenceDiffBounds `json:"bounds"`
+	Page                 EvidenceDiffPage   `json:"page"`
+	Changes              []EvidenceChange   `json:"changes"`
 }
 
 // DigestBytes returns the canonical lowercase hex SHA-256 digest of data.
