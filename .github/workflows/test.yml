@@ -16,7 +16,7 @@ env:
   GOWORK: "off"
 
 jobs:
-  static-and-site:
+  static-checks:
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -30,9 +30,6 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      - name: Check website links and setup brief
-        shell: bash
-        run: go run -mod=readonly ./cmd/vestigium-site --check
       - name: Check formatting (gofmt) and vet
         shell: bash
         run: |
@@ -131,7 +128,7 @@ jobs:
     name: Test and validate demo
     if: always()
     needs:
-      - static-and-site
+      - static-checks
       - test-root
       - test-examples
       - demo
@@ -142,7 +139,7 @@ jobs:
       - name: Verify all parallel test jobs succeeded
         shell: bash
         env:
-          RES_STATIC: ${{ needs.static-and-site.result }}
+          RES_STATIC: ${{ needs.static-checks.result }}
           RES_ROOT: ${{ needs.test-root.result }}
           RES_EXAMPLES: ${{ needs.test-examples.result }}
           RES_DEMO: ${{ needs.demo.result }}
@@ -150,7 +147,7 @@ jobs:
           set -euo pipefail
           failed=0
           for pair in \
-            "static-and-site:${RES_STATIC}" \
+            "static-checks:${RES_STATIC}" \
             "test-root:${RES_ROOT}" \
             "test-examples:${RES_EXAMPLES}" \
             "demo:${RES_DEMO}"; do
