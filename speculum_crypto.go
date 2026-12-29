@@ -815,15 +815,15 @@ func verifyCapsuleTreeAndFiles(manifest CapsuleManifest, files map[string][]byte
 	entries := make([]fariseal.CapsuleEntryInput, 0, len(manifest.Entries))
 	for _, e := range manifest.Entries {
 		ce := fariseal.CapsuleEntryInput{
-			Path:           e.Path,
-			Sha256:         e.SHA256,
-			Size:           e.Size,
-			MediaType:      e.MediaType,
-			Classification: e.Classification,
-			Encrypted:      e.Encrypted,
-			EncryptedPath:  e.EncryptedPath,
+			Path:            e.Path,
+			Sha256:          e.SHA256,
+			Size:            e.Size,
+			MediaType:       e.MediaType,
+			Classification:  e.Classification,
+			Encrypted:       e.Encrypted,
+			EncryptedPath:   e.EncryptedPath,
 			EncryptedSha256: e.EncryptedSHA256,
-			Redacted:       e.Redacted,
+			Redacted:        e.Redacted,
 		}
 		if raw, ok := files[e.Path]; ok {
 			ce.RawExists = true

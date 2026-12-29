@@ -23,7 +23,7 @@
 
 <p align="center">
   <a href="https://vestigium.fyi">Website</a> ·
-  <a href="site/agents.md">Agent Brief</a> ·
+  <a href="https://github.com/WillBeebe/catena-docs/blob/main/sites/vestigium/site/agents.md">Agent Brief</a> ·
   <a href="#quickstart--cli-commands">Quickstart</a> ·
   <a href="#automatic-rechecks-with-nectere">Rechecks with Nectere</a> ·
   <a href="#current-limits">Limits</a> ·
@@ -41,7 +41,7 @@
   <a href="https://catena.fyi/engineering.html">Engineering</a>
 </p>
 
-Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe/vestigium`), written in Go 1.26 using only the Go standard library.
+Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe/vestigium`), written in Go 1.27 using only the Go standard library.
 
 `vestigium` persists a versioned JSON directed acyclic graph (`vestigium/v1`) of claims backed by SHA-256 evidence digests, authorship metadata, explicit dependencies, confidence scores in `[0, 1]`, and explicit UTC expiry timestamps. Whenever an upstream claim changes or expires at an explicit evaluation timestamp, `vestigium` transitively marks downstream dependents stale and computes a deterministic, topologically sorted revalidation queue.
 
@@ -239,4 +239,4 @@ The [Cogitamus research project](https://cogitamus.fyi/) tests whether a frozen 
 
 ## Website
 
-The static site for [vestigium.fyi](https://vestigium.fyi) lives in [site/](site/) and has no dependencies. Check it with `go run ./cmd/vestigium-site --check`, or run `go run ./cmd/vestigium-site` and serve `site/dist`. To deploy, set the Vercel root directory to `site`.
+The static site for [vestigium.fyi](https://vestigium.fyi) lives in [catena-docs](https://github.com/WillBeebe/catena-docs/tree/main/sites/vestigium), which checks and deploys it.

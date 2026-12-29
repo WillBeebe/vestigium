@@ -317,16 +317,16 @@ func identityFromNexPublic(builderID, role, fallbackID string, key NexPublic, op
 
 func buildReceiptInputFromCapsule(p parsedCapsule) (SpeculumReceiptInput, error) {
 	asm := farireceipt.CapsuleReceiptAssembleInput{
-		CapsuleId:              p.Manifest.CapsuleID,
-		CapsuleSha256:          p.CapsuleSHA256,
-		SourceRevision:         p.Manifest.SourceRevision,
-		RecipeDigest:           p.Manifest.RecipeDigest,
-		Verdict:                p.Manifest.Verdict,
-		Method:                 p.Manifest.Method,
-		MethodPolicySha256:     p.Manifest.MethodPolicySHA256,
-		ManifestExpiresAtUtc:   p.Manifest.ExpiresAtUTC,
-		SealExpiresAtUtc:       p.SealHeader.ExpiresAtUTC,
-		SealSignerId:           p.SealHeader.SignerID,
+		CapsuleId:               p.Manifest.CapsuleID,
+		CapsuleSha256:           p.CapsuleSHA256,
+		SourceRevision:          p.Manifest.SourceRevision,
+		RecipeDigest:            p.Manifest.RecipeDigest,
+		Verdict:                 p.Manifest.Verdict,
+		Method:                  p.Manifest.Method,
+		MethodPolicySha256:      p.Manifest.MethodPolicySHA256,
+		ManifestExpiresAtUtc:    p.Manifest.ExpiresAtUTC,
+		SealExpiresAtUtc:        p.SealHeader.ExpiresAtUTC,
+		SealSignerId:            p.SealHeader.SignerID,
 		SealSignerEd25519Sha256: p.SealHeader.SignerEd25519SHA256,
 	}
 	if compBytes, ok := p.Files["verdict/comparison.json"]; ok {
