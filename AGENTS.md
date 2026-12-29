@@ -6,7 +6,7 @@ Vestigium (`github.com/WillBeebe/vestigium`) provides evidence-dependency tracin
 
 - **Zero new Python:** Never create new `.py` files or inline `python3` blocks in scripts, site builders, CI workflows, Makefiles, validation helpers, or tests.
 - **Default to Go + Fari:**
-  - Keep dependency graph tracing, Speculum receipt verification, storage locking, and CLIs (`cmd/vestigium`, `cmd/vestigium-site`) in Go 1.26+.
+  - Keep dependency graph tracing, Speculum receipt verification, storage locking, and CLIs (`cmd/vestigium`, `cmd/vestigium-site`) in Go 1.27+.
   - Express new policy/decision rules in `.fari` where supported.
 - The website lives in `WillBeebe/catena-docs` under `sites/vestigium/`; `cmd/vestigium-site` here only validates agent reports.
 

@@ -41,7 +41,7 @@
   <a href="https://catena.fyi/engineering.html">Engineering</a>
 </p>
 
-Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe/vestigium`), written in Go 1.26 using only the Go standard library.
+Experimental evidence-backed agent memory library and CLI (`github.com/WillBeebe/vestigium`), written in Go 1.27 using only the Go standard library.
 
 `vestigium` persists a versioned JSON directed acyclic graph (`vestigium/v1`) of claims backed by SHA-256 evidence digests, authorship metadata, explicit dependencies, confidence scores in `[0, 1]`, and explicit UTC expiry timestamps. Whenever an upstream claim changes or expires at an explicit evaluation timestamp, `vestigium` transitively marks downstream dependents stale and computes a deterministic, topologically sorted revalidation queue.
 
